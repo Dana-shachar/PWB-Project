@@ -1,4 +1,5 @@
 import type { LightingSettings } from '../scene/sceneControls';
+import { migrateSavedChunks, type SavedChunk } from '../voxel/savedChunks';
 import { DEFAULT_BIOME_SETTINGS, migrateBiome, type BiomeSettings } from '../biome/plantTypes';
 import { DEFAULT_PROP_SETTINGS, migrateProps, type PropSettings } from '../props/propSettings';
 import { DEFAULT_COLOR_GRADE, migrateColorGrade, type ColorGradeSettings } from '../scene/colorGrade';
@@ -245,6 +246,8 @@ export interface PlanetSettings {
   colorGrade?: ColorGradeSettings;
   // The scene's lighting (scene/sceneControls.ts). Absent in older saves, which load the defaults.
   lighting?: LightingSettings;
+  // Saved chunks (voxel/savedChunks.ts). Absent in older saves, which start with the main chunk.
+  savedChunks?: SavedChunk[];
 }
 
 // The grade by the same color wheel rules as the sky: gain tints toward the land's hue, lift toward a rule partner, and
@@ -355,6 +358,7 @@ export function usePlanetControls(scene: { lighting: LightingSettings; applyLigh
   const [colorGrade, setColorGrade] = useState<ColorGradeSettings>(DEFAULT_COLOR_GRADE);
   const [biome, setBiome] = useState<BiomeSettings>(DEFAULT_BIOME_SETTINGS);
   const [props, setProps] = useState<PropSettings>(DEFAULT_PROP_SETTINGS);
+  const [savedChunks, setSavedChunks] = useState<SavedChunk[] | null>(null); // null until seeded (voxel/savedChunks.ts)
   // Heightmap self-shadowing — land chunk only for now, see shaders/
   // terrain.glsl for why the planet's curved surface is a separate step.
   const [shadowsEnabled, setShadowsEnabled] = useState(DEFAULT_PLANET_SETTINGS.shadowsEnabled);
@@ -416,7 +420,7 @@ export function usePlanetControls(scene: { lighting: LightingSettings; applyLigh
   // Every field above, as the one PlanetSettings shape — what
   // projectSettings/saveProject.ts actually persists.
   function currentSettings(): PlanetSettings {
-    return { radiusKm, baseColor, displayMode, heightScale, maxErrorPixels, detailVersion: CURRENT_DETAIL_VERSION, colorByElevation, colorStops, rampHasBase: true, shadowsEnabled, detailAmount, autoDetail, water, atmosphere, spin, rock, colorGrade, biome, props, lighting: scene.lighting, terrainEnabled };
+    return { radiusKm, baseColor, displayMode, heightScale, maxErrorPixels, detailVersion: CURRENT_DETAIL_VERSION, colorByElevation, colorStops, rampHasBase: true, shadowsEnabled, detailAmount, autoDetail, water, atmosphere, spin, rock, colorGrade, biome, props, lighting: scene.lighting, terrainEnabled, ...(savedChunks ? { savedChunks } : {}) }; // Firestore rejects undefined fields
   }
 
   // Restores a saved project's settings — every setter in one call, so a
@@ -442,6 +446,7 @@ export function usePlanetControls(scene: { lighting: LightingSettings; applyLigh
     setAtmosphere(migrateAtmosphere(settings.atmosphere, (settings.water as { wind?: number } | undefined)?.wind));
     setSpin({ ...DEFAULT_SPIN, ...settings.spin });
     scene.applyLighting(settings.lighting);
+    setSavedChunks(migrateSavedChunks(settings.savedChunks));
   }
 
   // A project with nothing saved yet (new, or an old save from before this
@@ -486,6 +491,8 @@ export function usePlanetControls(scene: { lighting: LightingSettings; applyLigh
     biome,
     updateBiome: (changes: Partial<BiomeSettings>) => setBiome((previous) => ({ ...previous, ...changes })),
     props,
+    savedChunks,
+    setSavedChunks,
     updateProps: (changes: Partial<PropSettings>) => setProps((previous) => ({ ...previous, ...changes })),
     shadowsEnabled,
     setShadowsEnabled,

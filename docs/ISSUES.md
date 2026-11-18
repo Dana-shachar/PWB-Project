@@ -1650,6 +1650,11 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - The rebuild key was all the genes, so every hue regenerated the tree instead of updating uniforms, against the performance rules.
 - Fixed: three keys. Shape genes rebuild the tree (5 to 7 ms each, measured); Fireflies rebuild only the lights; hues, Color range, Glow, land color and shade only update uniforms. Logged in the Tree view: hue and Color range drags never rebuilt, and the colors changed on screen.
 
+### [B211] The chunk view lags when dragging to pan · `wrong but workable`
+**🔴 Open** · **Where:** not yet measured
+- Dana, 2026-11-18: panning the chunk by drag feels slow and laggy.
+- ⏸️ Deferred by Dana until after tree placement. First step then: time the frames during a pan (where the milliseconds go) before proposing a fix.
+
 ## 🏗️ Architecture
 
 *Structural problems, and limits tracked but not scheduled.*

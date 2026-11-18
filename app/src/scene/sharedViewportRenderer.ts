@@ -44,6 +44,8 @@ export interface SharedViewportRenderer {
   unregisterView(key: string): void;
   // The planet's color grade, applied to the whole frame (scene/colorGrade.ts).
   setColorGrade(settings: ColorGradeSettings): void;
+  // A small JPEG of one view, read right after the next frame draws it (the drawing buffer is cleared after that).
+  captureView(key: string, width: number): Promise<string | null>;
 }
 
 // `containerRef` is the already-existing element both panes sit inside —
@@ -57,6 +59,7 @@ export function useSharedViewportRenderer(containerRef: RefObject<HTMLElement | 
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const [renderer, setRenderer] = useState<THREE.WebGLRenderer | null>(null);
   const viewsRef = useRef<Map<string, SharedViewportView>>(new Map());
+  const capturesRef = useRef<{ key: string; width: number; resolve: (image: string | null) => void }[]>([]);
 
   function registerView(key: string, view: SharedViewportView) {
     viewsRef.current.set(key, view);
@@ -169,6 +172,22 @@ export function useSharedViewportRenderer(containerRef: RefObject<HTMLElement | 
         entry.view.postRender?.(webglRenderer, entry.left, entry.bottom, entry.width, entry.height);
       }
 
+      // Pending captures: the canvas still holds this frame, so a view's rectangle is copied into a small image.
+      if (capturesRef.current.length > 0) {
+        const pixelScale = canvas.width / Math.max(1, container!.clientWidth);
+        capturesRef.current = capturesRef.current.filter((request) => {
+          const entry = placed.find((each) => each.view === viewsRef.current.get(request.key));
+          if (!entry) return true; // not on screen yet: wait for a frame that draws it
+          const thumbnail = document.createElement('canvas');
+          thumbnail.width = request.width;
+          thumbnail.height = Math.round((request.width * entry.height) / entry.width);
+          const top = containerHeight - entry.bottom - entry.height;
+          thumbnail.getContext('2d')?.drawImage(canvas, entry.left * pixelScale, top * pixelScale, entry.width * pixelScale, entry.height * pixelScale, 0, 0, thumbnail.width, thumbnail.height);
+          request.resolve(thumbnail.toDataURL('image/jpeg', 0.8));
+          return false;
+        });
+      }
+
       animationFrameId = requestAnimationFrame(animate);
     }
     animate();
@@ -186,5 +205,9 @@ export function useSharedViewportRenderer(containerRef: RefObject<HTMLElement | 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- containerRef is a stable ref; views register/unregister themselves into viewsRef without needing this effect to re-run
   }, [containerRef]);
 
-  return { renderer, registerView, unregisterView, setColorGrade };
+  function captureView(key: string, width: number): Promise<string | null> {
+    return new Promise((resolve) => capturesRef.current.push({ key, width, resolve }));
+  }
+
+  return { renderer, registerView, unregisterView, setColorGrade, captureView };
 }

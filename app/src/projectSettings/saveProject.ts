@@ -237,6 +237,7 @@ export function useSaveProject({
     planetControls.props,
     planetControls.lighting,
     planetControls.terrainEnabled,
+    planetControls.savedChunks,
   ]);
 
   // Shared by handleNewProject() and handleReset() — clears the canvas to
@@ -429,5 +430,6 @@ export function useSaveProject({
     saveNotice: saveStatus.notice,
     lastSavedAt: saveStatus.lastSavedAt,
     dismissSaveNotice: saveStatus.dismiss,
+    notify: saveStatus.notify,
   };
 }

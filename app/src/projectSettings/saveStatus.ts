@@ -28,6 +28,8 @@ export function useSaveStatus() {
   }, []);
 
   const dismiss = useCallback(() => setNotice(null), []);
+  // A good notice for an action that isn't a save of its own (a saved chunk).
+  const notify = useCallback((message: string) => setNotice({ id: nextId.current++, kind: 'good', message }), []);
 
-  return { notice, lastSavedAt, track, dismiss };
+  return { notice, lastSavedAt, track, dismiss, notify };
 }

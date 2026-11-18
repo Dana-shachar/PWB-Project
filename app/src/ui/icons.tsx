@@ -27,6 +27,16 @@ export function SelectAreaIcon({ className }: IconProps) {
   );
 }
 
+// A bookmark with a plus: save the drawn area as a chunk.
+export function SaveChunkIcon({ className }: IconProps) {
+  return (
+    <svg className={className} width={ICON_SIZE} height={ICON_SIZE} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 2.5h8v11l-4-2.8-4 2.8z" />
+      <path d="M8 4.8v4M6 6.8h4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function DiceIcon({ className }: IconProps) {
   return (
     <svg

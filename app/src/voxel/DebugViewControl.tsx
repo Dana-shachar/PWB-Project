@@ -5,7 +5,7 @@ const OPTIONS: { value: DebugView; label: string }[] = [
   { value: 'patches', label: 'Patches' },
 ];
 
-// A debug draw mode for the chunk, under the view pill (Dana, 2026-11-11): a small header and a dropdown in the
+// A debug draw mode for the chunk, left of the view pill (Dana, 2026-11-11, moved 2026-11-18): a label and a dropdown in the
 // viewport's own select style. Patches colors each ground patch on its own, so a seam or a patch at the wrong height shows.
 export function DebugViewControl({ debugView, onChange }: { debugView: DebugView; onChange: (view: DebugView) => void }) {
   return (

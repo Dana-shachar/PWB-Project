@@ -59,6 +59,17 @@ const SHADOW_LIGHT_DISTANCE = 5; // how often the walk map is redrawn while walk
 
 export interface LandChunkCanvasHandle {
   getGumballTarget(): GumballTarget | null;
+  // Every wanted patch built, shown and baked from the finished map (for a saved chunk's thumbnail).
+  isSettled(): boolean;
+  // The orbit camera, for a saved chunk's own view; null while walking.
+  getCameraView(): ChunkCameraView | null;
+  // Sets it for a chunk of sizeKm about to load, so the Size change doesn't rescale it.
+  setCameraView(view: ChunkCameraView, sizeKm: number): void;
+}
+
+export interface ChunkCameraView {
+  position: [number, number, number];
+  target: [number, number, number];
 }
 
 interface LandChunkCanvasProps {
@@ -247,11 +258,30 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
   const patchSettingsRef = useRef({ maxErrorPixels, maxHeight, heightBase, chunkSize, bakePatch, advanceChunkBase, chunkBaseTexture, chunkPreview, lakesOn, atmosphere, patch, radiusKm, groundHeights, biome, lifeYear, propSettings, lightFollowsCamera });
   patchSettingsRef.current = { maxErrorPixels, maxHeight, heightBase, chunkSize, bakePatch, advanceChunkBase, chunkBaseTexture, chunkPreview, lakesOn, atmosphere, patch, radiusKm, groundHeights, biome, lifeYear, propSettings, lightFollowsCamera };
 
+  const cameraSizeRef = useRef(chunkSize); // the Size the camera's distance was set for
   useImperativeHandle(
     handleRef,
     () => ({
       getGumballTarget() {
         return gumballTargetRef.current;
+      },
+      isSettled() {
+        const patchRenderer = patchRendererRef.current;
+        return !!patchRenderer && patchRenderer.settled && patchRenderer.groundReady;
+      },
+      getCameraView() {
+        const target = gumballTargetRef.current;
+        if (!target || target.isWalking?.()) return null;
+        return { position: target.camera.position.toArray() as [number, number, number], target: target.cameraControls.target.toArray() as [number, number, number] };
+      },
+      setCameraView(view, sizeKm) {
+        const target = gumballTargetRef.current;
+        if (!target || target.isWalking?.()) return;
+        cameraSizeRef.current = sizeKm;
+        target.camera.up.set(0, 1, 0);
+        target.camera.position.fromArray(view.position);
+        target.cameraControls.target.fromArray(view.target);
+        target.cameraControls.update();
       },
     }),
     [],
@@ -265,7 +295,6 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
   }, [gridVisible]);
 
   // A new Size (km): the zoom range and the camera's distance from its pivot scale with it.
-  const cameraSizeRef = useRef(chunkSize);
   useEffect(() => {
     const target = gumballTargetRef.current;
     if (!target) return;

@@ -122,6 +122,13 @@ export function useAreaSelect(sceneHandleRef: RefObject<SceneCanvasHandle | null
     setPatch(squareAroundCenter(patch.face, center, sizeKm, radiusKm));
   }
 
+  // A saved chunk: its center and size. The camera is the saved chunk's own (voxel/savedChunks.ts), not reframed.
+  function loadArea(face: CubeFace, center: THREE.Vector2, sizeKm: number) {
+    const { setPatch, setChunkSize } = areaRef.current;
+    setChunkSize(sizeKm);
+    setPatch(squareAroundCenter(face, center, sizeKm, radiusKm));
+  }
+
   function onPointerDown(event: PointerEvent<HTMLElement>) {
     if (!selecting) return;
     const direction = sceneHandleRef.current?.pickPointAt(event.clientX, event.clientY);
@@ -158,5 +165,5 @@ export function useAreaSelect(sceneHandleRef: RefObject<SceneCanvasHandle | null
     areaRef.current.setPatch(Math.abs(sizeKm - drawnKm) > 1 ? squareAroundCenter(draft.face, center, sizeKm, radiusKm) : draft);
   }
 
-  return { selecting, toggleSelecting: () => setSelecting((value) => !value), sizeLabel, frameVersion, resizeArea, onPointerDown, onPointerMove, onPointerUp };
+  return { selecting, toggleSelecting: () => setSelecting((value) => !value), sizeLabel, frameVersion, resizeArea, loadArea, onPointerDown, onPointerMove, onPointerUp };
 }

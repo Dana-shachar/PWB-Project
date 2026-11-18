@@ -34,7 +34,8 @@ import { LandChunkCanvas, type LandChunkCanvasHandle } from './voxel/LandChunkCa
 import { ViewModeControl } from './voxel/ViewModeControl';
 import { DebugViewControl } from './voxel/DebugViewControl';
 import { useAreaSelect } from './voxel/areaSelect';
-import { SelectAreaIcon } from './ui/icons';
+import { SaveChunkIcon, SelectAreaIcon } from './ui/icons';
+import { useSavedChunks } from './voxel/savedChunks';
 import { Toast } from './ui/Toast';
 
 const INITIAL_LAYER_ID = 'layer-1';
@@ -133,6 +134,22 @@ function App() {
   // usable directly by the land chunk's own material again — see
   // scene/sharedViewportRenderer.ts and ISSUES.md, [B32].
   const sharedViewportRenderer = useSharedViewportRenderer(sharedGumball.mountRef);
+  // Saved chunks: the Chunk segment's menu, saved in selection mode (voxel/savedChunks.ts).
+  const savedChunks = useSavedChunks({
+    list: planetControls.savedChunks,
+    setList: planetControls.setSavedChunks,
+    patch: landChunk.patch,
+    chunkSize: landChunk.chunkSize,
+    loadArea: areaSelect.loadArea,
+    chunkShown: landChunk.viewMode === 'landChunk' || landChunk.viewMode === 'split',
+    isChunkSettled: () => landChunkHandleRef.current?.isSettled() ?? false,
+    getCameraView: () => landChunkHandleRef.current?.getCameraView() ?? null,
+    setCameraView: (view, sizeKm) => landChunkHandleRef.current?.setCameraView(view, sizeKm),
+    sharedRenderer: sharedViewportRenderer,
+    notify: project.notify,
+  });
+  const chunkAlreadySaved = savedChunks.activeId !== null;
+  const showSaveChunk = (landChunk.viewMode === 'planet' || landChunk.viewMode === 'split') && (areaSelect.selecting || areaSelect.frameVersion > 0);
   const { setColorGrade } = sharedViewportRenderer;
   useEffect(() => setColorGrade(planetControls.colorGrade), [planetControls.colorGrade]); // eslint-disable-line react-hooks/exhaustive-deps
   // Drives the shared Radius/Size slider (ui/Panel.tsx) — whichever pane is
@@ -496,8 +513,11 @@ function App() {
             <ViewModeControl
               viewMode={landChunk.viewMode}
               onChange={landChunk.setViewMode}
+              savedChunks={savedChunks}
+              beside={landChunk.viewMode !== 'planet' && landChunk.viewMode !== 'tree' && <DebugViewControl debugView={landChunk.debugView} onChange={landChunk.setDebugView} />}
               leading={
                 landChunk.viewMode !== 'landChunk' && (
+                  <>
                   <button
                     type="button"
                     className={'view-mode-btn view-mode-btn--icon ui-tooltip-anchor' + (areaSelect.selecting ? ' view-mode-btn--on' : '')}
@@ -508,10 +528,18 @@ function App() {
                     <SelectAreaIcon />
                     <span className="ui-tooltip">Select Area: drag a square on the planet for the land chunk</span>
                   </button>
+                  {showSaveChunk && (
+                    <span className="ui-tooltip-anchor view-mode-chevron-anchor">
+                      <button type="button" className="view-mode-btn view-mode-btn--icon" aria-label="Save chunk" disabled={chunkAlreadySaved} onClick={savedChunks.saveCurrent}>
+                        <SaveChunkIcon />
+                      </button>
+                      <span className="ui-tooltip">{chunkAlreadySaved ? 'This area is already a saved chunk' : 'Save chunk: keep this area in the Chunk menu'}</span>
+                    </span>
+                  )}
+                  </>
                 )
               }
             />
-            {landChunk.viewMode !== 'planet' && landChunk.viewMode !== 'tree' && <DebugViewControl debugView={landChunk.debugView} onChange={landChunk.setDebugView} />}
             {areaSelect.sizeLabel && (
               <div className="area-size-label" style={{ left: areaSelect.sizeLabel.x, top: areaSelect.sizeLabel.y }}>
                 {Math.round(areaSelect.sizeLabel.km).toLocaleString()} km

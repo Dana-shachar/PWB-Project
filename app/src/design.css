@@ -1099,28 +1099,45 @@ input[type='range'].ui-dual-hue-handle:disabled::-webkit-slider-thumb {
   pointer-events: none;
   z-index: 10;
 }
-.view-mode-control {
+/* The view strip and the saved chunks menu under it. */
+.view-mode-anchor {
   position: absolute;
   top: 16px;
   right: 16px;
+  z-index: 11;
+  display: flex;
+  flex-direction: row-reverse; /* the debug view sits left of the strip, at its height */
+  align-items: stretch;
+  gap: 4px;
+}
+/* The strip, with the saved chunks menu floating under it, so opening it moves nothing beside the strip. */
+.view-mode-stack {
+  position: relative;
+  display: flex;
+}
+.view-mode-stack > .saved-chunk-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  width: auto; /* the strip's own width */
+}
+.view-mode-control {
   display: flex;
   border-radius: 4px;
   overflow: hidden;
   border: 1px solid var(--color-track);
 }
 
-/* The chunk's debug view (voxel/DebugViewControl.tsx): a small header over a dropdown, under the view pill. */
+/* The chunk's debug view (voxel/DebugViewControl.tsx): a toolbar row left of the view pill, at its height, its label
+   8px from the menu (the design system's Select in a toolbar row). */
 .debug-view-control {
-  position: absolute;
-  top: calc(16px + 36px);
-  right: 16px;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
+  align-items: center;
+  gap: var(--gap-sm);
   /* The walk controls' frame, so it reads on a bright sky (Dana, 2026-11-11). */
   box-sizing: border-box;
-  padding: var(--gap-sm);
+  padding: 0 var(--gap-sm); /* no height of its own: it stretches to the strip's */
   border-radius: 4px;
   background: color-mix(in srgb, var(--color-system-gray) 60%, transparent);
 }
@@ -1129,7 +1146,9 @@ input[type='range'].ui-dual-hue-handle:disabled::-webkit-slider-thumb {
   color: var(--color-text);
 }
 .debug-view-select {
-  width: auto;
+  width: 96px;
+  padding-top: 2px;
+  padding-bottom: 2px;
 }
 
 .view-mode-btn {
@@ -1158,6 +1177,94 @@ input[type='range'].ui-dual-hue-handle:disabled::-webkit-slider-thumb {
 .view-mode-btn:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+/* The Chunk segment: its label and a chevron that opens the saved chunks, one button with one fill and one hover. */
+.view-mode-segment {
+  display: flex;
+  background: var(--color-btn-bg);
+}
+.view-mode-segment:has(.view-mode-btn--active) {
+  background: var(--color-btn-hover-bg);
+}
+.view-mode-segment > .view-mode-btn,
+.view-mode-segment .view-mode-btn--chevron {
+  background: transparent;
+}
+.view-mode-segment:hover .view-mode-btn:not(:disabled) {
+  opacity: 0.7;
+}
+.view-mode-segment:has(.view-mode-btn--active) .view-mode-btn:not(:disabled) {
+  opacity: 1;
+}
+.view-mode-chevron-anchor {
+  display: flex;
+}
+.view-mode-segment > .view-mode-btn {
+  padding-right: 4px;
+}
+.view-mode-btn--chevron {
+  padding: 6px 10px 6px 4px;
+  display: flex;
+  align-items: center;
+}
+.view-mode-btn--open {
+  opacity: 1;
+}
+.view-mode-btn:disabled {
+  opacity: 0.2;
+  cursor: default;
+}
+/* Saved chunks: item rows in the walk controls' frame, so they read on a bright sky. */
+.saved-chunk-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 240px;
+  max-height: 60vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: var(--gap-sm);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-system-gray) 60%, transparent);
+}
+/* Scoped to the menu so the item row's own fill (declared later) doesn't win. */
+.saved-chunk-menu .saved-chunk-row {
+  cursor: pointer;
+  background: var(--color-btn-bg); /* the strip's own fill, so the list reads on a bright sky */
+  border: 1px solid transparent; /* only the chunk on screen is outlined */
+}
+.saved-chunk-menu .saved-chunk-row:hover {
+  background: var(--color-btn-hover-bg);
+}
+/* The chunk on screen: a full accent outline, so it reads at a glance. */
+.saved-chunk-menu .noise-layer-row--selected {
+  border: 1px solid var(--color-accent);
+}
+.saved-chunk-menu .saved-chunk-row:focus {
+  outline: none;
+}
+.saved-chunk-menu .saved-chunk-row:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+/* The Chunk segment names the chunk on screen. */
+.view-mode-chunk-name {
+  display: inline-block;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.saved-chunk-thumb {
+  flex-shrink: 0;
+  width: 64px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 2px;
+}
+.saved-chunk-thumb--empty {
+  box-sizing: border-box;
+  background: var(--color-btn-hover-bg);
+  border: var(--divider-weight) solid var(--color-track);
 }
 /* On: the toggle's on state, accent at 70% on the fill only, with the icon at full strength. */
 .view-mode-btn--on,
