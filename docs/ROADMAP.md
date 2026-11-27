@@ -10,16 +10,21 @@
 > [!IMPORTANT]
 > **Start from here (2026-11-27):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
 >
-> **State.** Committed today: trees and shrubs on the chunk, the height capture (plants and rocks read the drawn ground on the GPU, `[S98]`), camera-relative drawing for plants and rocks, the walk-lag fixes (`[B213]`, `[B217]`, `[B218]`). Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
+> **State.** Not yet committed: this block's last additions and `docs/screenshots/2026-11-27-tiny-plants-scattered.png`. Committed today: trees and shrubs on the chunk, the height capture (plants and rocks read the drawn ground on the GPU, `[S98]`), camera-relative drawing for plants and rocks, the walk-lag fixes (`[B213]`, `[B217]`, `[B218]`). Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
 >
 > **Pick up exactly here (Dana's order, 2026-11-27).**
 > 1. **Scattering and the forest look.** The life grid grows each species (own moisture, temperature and sun genes; seeds near parents for clumps; shade; thinning; placement reads each species' amount). Sources read: Deussen 1998, Lane and Prusinkiewicz 2002 (largest first, per-pair kernels), Beneš 2002, Makowski 2019. No large empty areas: hardy sparse plants everywhere except truly impossible ground.
+>    - Dana, 2026-11-27: very small plants scattered singly over bare ground "make 0 sense" (`docs/screenshots/2026-11-27-tiny-plants-scattered.png`). Not diagnosed: measure the drawn sizes there (species Size range, shrub scale, sink) before planning; the clumping and the growth stages decide which sizes appear where.
 > 2. **Plant evolution and growth stages.** Plants of one species at different ages, so some are small and young and some old and large, growing over the World Clock; evolution of the species' genes across eras, as algae and moss already do (`[S87]`).
 > 3. **Wind, next step (proposed, not approved):** Zioma's trunk motion (GPU Gems 3 ch. 6: a lean plus a spring-back that overshoots, faster small waves, motion across the wind, a phase per plant, stiffer plants slower and smaller) so plants never stand still between gusts, and a stronger `MAIN_BEND`. Dana kept the leaf flutter after testing it again (2026-11-27).
 >
 > **Open bugs from this round:** frames uneven, the GPU at 21 ms a frame, mostly the ground (`[B219]`); the far window's 4 MB copies (`[B220]`, fix agreed); flutter measured from the coarse height (`[B221]`); pictures don't sway (`[B222]`); plants switch to finer detail too close, visibly (`[B223]`); the walk-mode start lands on a lake (`[B214]`).
 >
+> **Performance, agreed or proposed:** stage 2 of the lag plan, agreed: patch selection (`selectChunkPatches`) and seam flags (`computeStitchFlags`) recomputed only for changed patches (the delta rule). Proposed, not approved: rocks placed on the GPU as trees are (a fixed set of candidate spots per patch, each reading the density in its shader), removing their density copies (23 during a walk-mode start, up to 55 ms each).
+>
 > **Small fixes agreed, not built:** `[B215]` plants under water and the tide; stop building the unused far-mesh level (`minPixels: Infinity` in `LODS`); the readout's "Skipped: too steep" now always reads 0 (the steep test moved to the GPU).
+>
+> **Docs to finish:** the links for the height-capture sources (Unreal runtime virtual textures, the Terra grass demo, the UE5 Procedural Grass plugin) in REFERENCES. The weekly push entry for this round (Session 14) isn't written: Dana decides when.
 >
 > **Dana's requests for later:** more variation within a species, creepers drawn to trees, temperature in the biome mutations, Tree view colors matching the scene's light, the eye height, flowers.
 >

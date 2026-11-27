@@ -780,6 +780,7 @@ IDs are assigned in date order and never reused, so `ISSUES.md` and `ROADMAP.md`
 - Detail that only reads up close (each part's base-to-tip color) fades by the tree's size on screen, never drawn for far trees.
 - Shrubs and flowers come from the same species system. Shrubs are species with a shrub family (six growth forms), shown in their own Shrubs section of the same list; a flower will be a stem with a flower-head part (to research before building).
 - Glow gets a selective bloom halo: only leaves and fireflies are drawn into it, at half resolution.
+- On the chunk (Dana, 2026-11-18): plants have real sizes, no terrain scale factor; they're placed on fixed 250 m tiles (Horizon Zero Dawn, Ghost of Tsushima), only changed tiles re-placed; a plant turns into a picture (impostor) below 120 px on screen; trees judge warmth within each chunk's own temperature range; weeds are folded into grass. The far tint finishes the detail chain where the trees end (their draw distance), as Ghost of Tsushima's far texture does; it may read as stains, to judge once trees fill in. Reload opens the Main chunk.
 
 ### [S96] The World Clock: one year, a track per living system · `decided`
 **Decided:** 2026-11-16
