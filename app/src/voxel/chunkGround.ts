@@ -36,11 +36,12 @@ const REFINE_STEPS = 10;
 const marchPoint = new THREE.Vector3();
 
 // Where a ray first meets the ground: marched in even steps, then narrowed by bisection.
-export function raycastGround(ground: ChunkGround, ray: THREE.Ray, maxDistance: number): THREE.Vector3 | null {
+// heightAt: the drawn ground where known (voxel/groundCapture.ts), the coarse ground by default.
+export function raycastGround(ground: ChunkGround, ray: THREE.Ray, maxDistance: number, heightAt = (x: number, z: number) => groundHeightAt(ground, x, z)): THREE.Vector3 | null {
   const step = maxDistance / MARCH_STEPS;
   const isBelow = (distance: number) => {
     ray.at(distance, marchPoint);
-    const height = groundHeightAt(ground, marchPoint.x, marchPoint.z);
+    const height = heightAt(marchPoint.x, marchPoint.z);
     return height !== null && marchPoint.y <= height;
   };
   for (let i = 1; i <= MARCH_STEPS; i++) {

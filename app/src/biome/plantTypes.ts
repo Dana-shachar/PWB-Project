@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DEFAULT_SHRUB, DEFAULT_TREE_GENES, DEFAULT_TREE_SPECIES, isShrub, NO_LOCKS, TREE_FAMILIES, type TreeGenes, type TreeSpecies } from '../trees/treeGenes';
+import { DEFAULT_VEGETATION_SETTINGS, migrateVegetation, type VegetationSettings } from '../vegetation/vegetationSettings';
 // The life types on the life grid (biome/lifeGrid.ts), Cordonnier et al. 2017's plant functional types: plants grouped by
 // how they respond to conditions. Generation 0, the pioneers: algae and moss. Alien, so every range is ours and TUNABLE.
 
@@ -54,6 +55,7 @@ export interface BiomeSettings {
   treeSpecies: TreeSpecies[]; // the planet's tree species (trees/treeGenes.ts), tuned in the Tree view
   selectedSpecies: string; // the species the Trees controls edit
   selectedShrub: string; // the one the Shrubs controls edit, so picking a shrub keeps the tree picked
+  vegetation: VegetationSettings; // trees and shrubs placed on the chunk (vegetation/treeScatter.ts)
 }
 
 export const DEFAULT_BIOME_SETTINGS: BiomeSettings = {
@@ -86,6 +88,7 @@ export const DEFAULT_BIOME_SETTINGS: BiomeSettings = {
   treeSpecies: DEFAULT_TREE_SPECIES,
   selectedSpecies: DEFAULT_TREE_SPECIES[0].id,
   selectedShrub: DEFAULT_SHRUB.id,
+  vegetation: DEFAULT_VEGETATION_SETTINGS,
 };
 
 export function migrateBiome(saved: Partial<BiomeSettings> | undefined): BiomeSettings {
@@ -107,7 +110,7 @@ export function migrateBiome(saved: Partial<BiomeSettings> | undefined): BiomeSe
   const selectedSpecies = pickedOf(false, saved?.selectedSpecies);
   const selectedShrub = pickedOf(true, saved?.selectedShrub ?? saved?.selectedSpecies);
   const { treeShape: _dropped, ...rest } = (saved ?? {}) as Partial<BiomeSettings> & { treeShape?: unknown };
-  return { ...DEFAULT_BIOME_SETTINGS, ...rest, algae: type('algae'), moss: type('moss'), treeSpecies: species, selectedSpecies, selectedShrub };
+  return { ...DEFAULT_BIOME_SETTINGS, ...rest, algae: type('algae'), moss: type('moss'), treeSpecies: species, selectedSpecies, selectedShrub, vegetation: migrateVegetation(saved?.vegetation) };
 }
 
 // A type's actual hue (degrees) and saturation and lightness ranges on this planet, in sRGB HSL, from the land color.

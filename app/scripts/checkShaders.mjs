@@ -64,7 +64,9 @@ vec4 linearToOutputTexel( vec4 value ) { return sRGBTransferOETF( vec4( value.rg
 const MATERIALS = [
   { name: 'planet patch (planet/planetPatchMesh.ts)', vertex: ['terrain/vertex.glsl'], fragment: ['terrain/terrain.glsl', 'terrain/landLayers.glsl', 'water/water.glsl', 'water/oceanWaves.glsl', 'atmosphere/airGround.glsl', 'atmosphere/planetAir.glsl', 'terrain/planetPatch.frag.glsl'] },
   { name: 'planet mesh (planet/mesh.ts)', vertex: ['terrain/vertex.glsl'], fragment: ['terrain/terrain.glsl', 'terrain/fragment.glsl'] },
-  { name: 'land chunk (voxel/LandChunkCanvas.tsx)', shadows: true, vertex: ['terrain/chunk.vert.glsl'], fragment: ['terrain/terrain.glsl', 'heightmap/noise.glsl', 'terrain/landLayers.glsl', 'biome/lifeLayers.glsl', 'atmosphere/haze.glsl', 'props/rockShadows.glsl', 'terrain/chunk.frag.glsl'] },
+  { name: 'land chunk (voxel/LandChunkCanvas.tsx)', shadows: true, vertex: ['terrain/chunk.vert.glsl'], fragment: ['terrain/terrain.glsl', 'heightmap/noise.glsl', 'terrain/landLayers.glsl', 'biome/lifeLayers.glsl', 'atmosphere/haze.glsl', 'props/rockShadows.glsl', 'terrain/waterLevel.glsl', 'terrain/chunk.frag.glsl'] },
+  { name: 'ground mirror (voxel/groundCapture.ts)', vertex: ['terrain/groundReduce.vert.glsl'], fragment: ['terrain/groundReduce.frag.glsl'] },
+  { name: 'ground capture (voxel/groundCapture.ts)', vertex: ['terrain/chunk.vert.glsl'], fragment: ['terrain/waterLevel.glsl', 'terrain/groundCapture.frag.glsl'] },
   { name: 'chunk water (voxel/chunkWater.ts)', vertex: ['water/chunkWater.vert.glsl'], fragment: ['water/seaLookOverride.glsl', 'terrain/terrain.glsl', 'water/water.glsl', 'water/oceanWaves.glsl', 'atmosphere/haze.glsl', 'water/chunkWater.frag.glsl'] },
   { name: 'chunk water walls (voxel/chunkWater.ts)', vertex: ['water/chunkWaterWall.vert.glsl'], fragment: ['terrain/terrain.glsl', 'water/water.glsl', 'atmosphere/haze.glsl', 'water/chunkWaterWall.frag.glsl'] },
   { name: 'planet haze (atmosphere/planetHaze.ts)', vertex: ['atmosphere/planetHaze.vert.glsl'], fragment: ['atmosphere/airGround.glsl', 'atmosphere/planetAir.glsl', 'atmosphere/planetHaze.frag.glsl'] },
@@ -81,11 +83,12 @@ const MATERIALS = [
   // The grade's vertex is three.js's CopyShader (inline); the brush vertex stands in, a full-screen pass alike.
   { name: 'life inputs (biome/lifeGrid.ts)', vertex: ['heightmap/heightmapBrush.vert.glsl'], fragment: ['terrain/terrain.glsl', 'biome/lifeInputs.frag.glsl'] },
   { name: 'tree (trees/treeLook.ts)', vertex: ['trees/tree.vert.glsl'], fragment: ['terrain/terrain.glsl', 'terrain/landLayers.glsl', 'trees/tree.frag.glsl'] },
+  { name: 'chunk tree (trees/treeLook.ts chunkTreeMaterial)', instanced: true, defines: '#define CHUNK_TREE\n', vertex: ['terrain/groundCapture.glsl', 'trees/tree.vert.glsl'], fragment: ['terrain/terrain.glsl', 'terrain/landLayers.glsl', 'atmosphere/haze.glsl', 'trees/lodFade.glsl', 'trees/tree.frag.glsl'] },
   { name: 'life step (biome/lifeGrid.ts)', vertex: ['heightmap/heightmapBrush.vert.glsl'], fragment: ['biome/lifeStep.frag.glsl'] },
   { name: 'life sum (biome/lifeGrid.ts)', vertex: ['heightmap/heightmapBrush.vert.glsl'], fragment: ['biome/lifeSum.frag.glsl'] },
   { name: 'life shore (biome/lifeGrid.ts)', vertex: ['heightmap/heightmapBrush.vert.glsl'], fragment: ['biome/lifeShore.frag.glsl'] },
   { name: 'rock density (props/rockScatter.ts)', vertex: ['heightmap/heightmapBrush.vert.glsl'], fragment: ['terrain/terrain.glsl', 'heightmap/noise.glsl', 'props/rockDensity.frag.glsl'] },
-  { name: 'rocks (props/rockScatter.ts)', instanced: true, shadows: true, vertex: ['heightmap/noise.glsl', 'props/rock.vert.glsl'], fragment: ['terrain/terrain.glsl', 'heightmap/noise.glsl', 'terrain/landLayers.glsl', 'atmosphere/haze.glsl', 'props/rockShadows.glsl', 'props/rock.frag.glsl'] },
+  { name: 'rocks (props/rockScatter.ts)', instanced: true, shadows: true, vertex: ['heightmap/noise.glsl', 'terrain/groundCapture.glsl', 'props/rock.vert.glsl'], fragment: ['terrain/terrain.glsl', 'heightmap/noise.glsl', 'terrain/landLayers.glsl', 'atmosphere/haze.glsl', 'props/rockShadows.glsl', 'props/rock.frag.glsl'] },
   { name: 'color grade (scene/colorGrade.ts)', vertex: ['heightmap/heightmapBrush.vert.glsl'], fragment: ['post/colorGrade.frag.glsl'] },
   { name: 'stream power pass (rivers/planetDrainage.ts)', vertex: ['heightmap/heightmapBrush.vert.glsl'], fragment: ['erosion/streamPowerPlanet.frag.glsl'] },
 ];

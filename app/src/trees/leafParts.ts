@@ -43,6 +43,9 @@ export class PartBuilder {
   private phase = 0;
   private alongFrom = 0;
   private alongTo = 1;
+  // Mesh resolution: 1 full, lower for far detail levels (fewer rings, sides, rows and disc segments; same shape).
+  detail = 1;
+  private scaled = (count: number, least: number) => Math.max(least, Math.round(count * this.detail));
 
   begin(transform: THREE.Matrix4, shade: number, phase: number) {
     this.transform.copy(transform);
@@ -68,7 +71,9 @@ export class PartBuilder {
 
   // A tube along a curve through the points, its radius at each share of the length; a zero radius closes the tip.
   // `closeBase` caps the first ring with a fan, so a joint never shows an open rim ([B197]).
-  tube(points: THREE.Vector3[], radius: (share: number) => number, rings: number, sides: number, closeBase = false) {
+  tube(points: THREE.Vector3[], radius: (share: number) => number, fullRings: number, fullSides: number, closeBase = false) {
+    const rings = this.scaled(fullRings, 2);
+    const sides = this.scaled(fullSides, 3);
     const curve = new THREE.CatmullRomCurve3(points);
     const frames = curve.computeFrenetFrames(rings, false);
     const first = this.positions.length / 3;
@@ -98,7 +103,8 @@ export class PartBuilder {
   }
 
   // A strip along a curve, its width at each share of the length, folded along its middle by `fold` (a crease).
-  strip(points: THREE.Vector3[], width: (share: number) => number, rows: number, fold: number, side = new THREE.Vector3(1, 0, 0)) {
+  strip(points: THREE.Vector3[], width: (share: number) => number, fullRows: number, fold: number, side = new THREE.Vector3(1, 0, 0)) {
+    const rows = this.scaled(fullRows, 2);
     const curve = new THREE.CatmullRomCurve3(points);
     const first = this.positions.length / 3;
     const tangent = new THREE.Vector3();
@@ -125,7 +131,8 @@ export class PartBuilder {
   }
 
   // A disc facing `normal` around a center, its rim wobbling, cupped toward the normal by `cup` (negative domes it).
-  disc(center: THREE.Vector3, normal: THREE.Vector3, radius: number, cup: number, wobble: number, phase: number, segments: number) {
+  disc(center: THREE.Vector3, normal: THREE.Vector3, radius: number, cup: number, wobble: number, phase: number, fullSegments: number) {
+    const segments = this.scaled(fullSegments, 4);
     const facing = normal.clone().normalize();
     const across = new THREE.Vector3(1, 0, 0).cross(facing);
     if (across.lengthSq() < 1e-6) across.set(0, 1, 0).cross(facing);

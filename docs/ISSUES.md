@@ -1,6 +1,6 @@
 # 🐛 Issues
 
-`Last updated: 2026-11-11`
+`Last updated: 2026-11-27`
 
 *What is broken, what was broken and why, and problems tracked but not scheduled.*
 
@@ -11,11 +11,11 @@
 > Bugs only. Architecture and the decisions behind it are in `SPEC.md`. Status by stage is in `ROADMAP.md`.
 
 ```
-🔴 Open      17
-🟡 Partial   25
+🔴 Open      19
+🟡 Partial   26
 ❓ Decision   2
 📋 Tracked    4
-✅ Fixed     51
+✅ Fixed     55
 ```
 
 <details>
@@ -1654,6 +1654,75 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 **🔴 Open** · **Where:** not yet measured
 - Dana, 2026-11-18: panning the chunk by drag feels slow and laggy.
 - ⏸️ Deferred by Dana until after tree placement. First step then: time the frames during a pan (where the milliseconds go) before proposing a fix.
+
+### [B212] No trees anywhere in an area the density map shows green · `blocks work`
+**🟡 Not seen since 2026-11-26, cause never found** · **Where:** `generate` and `place` in `vegetation/treeScatter.ts`
+- 2026-11-26: forests fill on the Main chunk (20,192 plants placed around the walker). If it returns, start from the log below.
+- Dana, 2026-11-18: walked a long way on the Main chunk without one tree. Plant density view: green (trees can grow); its readout: 0 placed of 20,000, 237 tiles in reach, all empty, 0 skipped as steep or under water, 448 cells skipped as cold, dry or dark near the eye.
+- So placement never reached `place()` in any tile, though the density map (same viability rule) says trees grow. Not diagnosed. Suspects: the expected count per cell (`crownRadius`, `cellArea`, the finished-species list since species build one individual per frame).
+- Next: one log of vigor and expected count for the tile under the eye, then fix.
+- Also seen earlier: trees placed only in a band at a patch edge (fixed by tree tiles), and an unproven cap case (20,000 reached by tiles behind the walker; the readout now shows "Tiles skipped by the cap").
+- ![](screenshots/2026-11-18-no-trees-plants-readout.png) ![](screenshots/2026-11-18-no-trees-density-green.png)
+
+### [B213] Walk mode laggy, worst in forests · `wrong but workable`
+**✅ Fixed 2026-11-27** · **Where:** `voxel/groundCapture.ts`, `voxel/chunkMap.ts`, `scene/walkMode.ts`
+- Cause (measured): copies from the graphics card back to the CPU. In Chrome each one waits for all queued GPU work, even after its fence signals: 1 s of a 7.7 s recording. Patch heights were copied for plants, rocks and the camera, the walk map copied its 256 KB image every few seconds, and the walk-mode fly-in redrew the height windows every frame.
+- Fixed: plants and rocks read the drawn ground's height on the GPU (`[B217]` covers the CPU's own copy); the walk map draws straight from its render target; during the fly-in the capture centers on the landing spot, so it draws once (near window redraws 89 to 1, camera copies 57 to 4). Settled: 0 copies.
+- The frame rate itself is `[B219]`.
+- Dana, 2026-11-18: the sky animation (wind, clouds) looks laggy. Readout at that spot: 0 trees drawn, tree update 0.23 ms, frame 29.4 ms. Before trees loaded the same view ran 13.4 ms.
+- Next: Debug view → Timing at that spot (switches each part off in turn: ground, water, sky, rocks, trees, shadows, color grade) to find the part.
+- ![](screenshots/2026-11-18-no-trees-plants-readout.png)
+
+### [B214] Gray band and striping in walk mode · `wrong but workable`
+**🔴 Open** · **Where:** `nearestShore` in `scene/walkMode.ts`, the loading order
+- 2026-11-26, measured once: the walk-mode start landed on a lake's surface, 1.4 km above its floor; the gray band was the water seen edge-on at eye level. The landing spot is chosen dry by the coarse map on purpose (an earlier fix), and the coarse map misses this lake.
+- Seen 2026-11-18 several times: a flat gray band across the view in walk mode, and vertical stripes on slopes, while ground patches load. Same family as the loading order (`[B192]`).
+- Next: the `[ground]` console log (patches shown, wanted, heights, waiting) while it happens.
+- ![](screenshots/2026-11-18-walk-striping-floating-rocks.png)
+
+### [B215] Land plants under water, tide too strong · `wrong but workable`
+**🔴 Open** · **Where:** `place` in `vegetation/treeScatter.ts`, `atmosphere/tides.ts`
+- Dana, 2026-11-18: plants appear under water; no land plant should grow where water reaches, high tide and lakes included. Placement now skips only ground under the sea's base level.
+- Agreed fix not built: skip ground below the sea at its highest tide and below a lake's level there; halve the tide strength (Dana: "it's causing issues").
+
+### [B216] Floating rocks, not reproduced · `minor`
+**✅ Fixed 2026-11-26** · **Where:** `shaders/props/rock.vert.glsl`
+- Rocks now sit on the drawn ground in their shader, leaning with its slope, wherever the height capture reaches; placement only chooses where.
+- Dana, 2026-11-18: rocks floating in the sky after the real-size change. Measured at five spots: 0 of about 18,000 rocks above the drawn ground, but that check uses the same lookup that placed them. Suspect: rocks placed while a patch was still loading.
+- ![](screenshots/2026-11-18-walk-striping-floating-rocks.png)
+
+### [B217] Trees vanished as the walker came near · `blocks work`
+**✅ Fixed 2026-11-27** · **Where:** `GroundMirror` in `voxel/groundCapture.ts`, `recheck` in `vegetation/treeScatter.ts`, `fill` in `props/rockScatter.ts`
+- Cause (measured): the CPU chose each plant's detail level from its height on the coarse map, which sat 0.11 to 1.5 km off the drawn ground (median 140 m). Near plants seemed far above the eye and got no level: 0 of 1,544 within 150 m drawn.
+- Fixed: the capture's windows are shrunk on the GPU to cells of lowest and highest drawn height (8 m near, 78 m far) and only changed cells are copied back. Plants, rocks, the walk camera past its block and the orbit floor and picking read it. After: 1,916 of 1,916 drawn within 150 m.
+
+### [B218] Plants' wind motion choppy, in visible steps · `wrong but workable`
+**✅ Fixed 2026-11-27** · **Where:** `shaders/trees/tree.vert.glsl`, `vegetation/impostor.ts`, `shaders/props/rock.vert.glsl`
+- Cause (measured on the GPU): positions were built in world space, hundreds of km from the origin, where 32-bit floats step 3 to 6 cm. The sway was rounded to those steps: at 844 km a vertex held still on 95% of frames, then jumped up to 3 px.
+- Fixed: drawn relative to the camera (Unreal's translated world space, Cesium's relative to eye). After: it moves on 97% of frames in sub-pixel steps, as near the origin.
+
+### [B219] Frames uneven in walk mode: the GPU takes about 21 ms a frame · `wrong but workable`
+**🔴 Open** · **Where:** the ground (`voxel/ChunkPatchRenderer.ts`, `shaders/terrain/chunk.frag.glsl`), the 2× pixel ratio
+- Measured in a forest: 20.8 ms of GPU time per frame (timer query), so frames land on 1 to 4 refreshes of a 120 Hz screen. Half resolution or the ground hidden gave a steady 120 fps; plants hidden 85; shadows, capture and biome layers made no difference.
+- The ground: 299 patches, 2.6 million triangles; a plain material instead of its shader gave 104 fps.
+- Next: the ground's triangle budget and per-pixel cost, or dynamic resolution (as engines do); not chosen.
+
+### [B220] The far height window's refresh copies 4 MB back each time · `wrong but workable`
+**🔴 Open** · **Where:** `GroundMirror.flush` in `voxel/groundCapture.ts`
+- The far window is redrawn whole each 100 m the eye moves (up and down too), and the mirror then copies the whole window: 12 in 3 s while the camera dropped, 1,006 ms blocked.
+- Agreed fix not built: a refresh-only redraw (heights move under 1 m) skips the mirror; only strips, changes and key changes copy.
+
+### [B221] Leaf flutter near the camera measured from the coarse height · `minor`
+**🔴 Open** · **Where:** the `near` factor in `shaders/trees/tree.vert.glsl`
+- The flutter fades with distance from the vertex before the plant is set on the drawn ground, so close plants flutter or not depending on the coarse map's error there.
+
+### [B222] Plant pictures don't sway · `minor`
+**🔴 Open** · **Where:** `vegetation/impostor.ts`
+- About 93% of plants on screen are pictures (16,324 of 17,586 in a forest), and they have no wind, so the forest past the nearest plants stands still and a plant stops when it turns into a picture.
+
+### [B223] Plants switch to their finer detail too close, visibly · `wrong but workable`
+**🔴 Open** · **Where:** `LODS` and `recheck` in `vegetation/treeScatter.ts`, `shaders/trees/lodFade.glsl`
+- Dana, 2026-11-27: walking up to plants, they turn into the more complex geometry only when already close, and the switch is distracting. Not yet measured (the pixel thresholds per level and the fade band).
 
 ## 🏗️ Architecture
 

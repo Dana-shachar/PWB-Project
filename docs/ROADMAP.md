@@ -1,6 +1,6 @@
 # Roadmap
 
-`Last updated: 2026-11-17`
+`Last updated: 2026-11-27`
 
 *Where the project stands and what gets built next, by stage and feature.*
 
@@ -8,24 +8,24 @@
 > Current status only. Weekly reports are in `WEEKLY-PUSHES.md`. Architecture and decisions are in `SPEC.md`; bugs are in `ISSUES.md`. Outside sources are in `REFERENCES.md`. Repo layout is in `README.md`.
 
 > [!IMPORTANT]
-> **Start from here (2026-11-18):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Before proposing on any topic, read its plan doc section and `REFERENCES.md` entries and open the plan with a "Read first:" line (hooks in `.claude/settings.local.json` remind of this).*
+> **Start from here (2026-11-27):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
 >
-> **State.** `main` has tree species (`[S97]`) and shrubs in their own section (six growth-form families, a Bend gene, nothing under the ground, `[B207]`); glow with a selective bloom halo in the Tree view; look sliders update uniforms only (`[B203]`). Session 13's weekly push is in (diagram `architecture-2026-11-18.svg`). Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
-> - Claude's test tab opens Dana's current project, the **Flora** template in edit mode: autosave is off, so species can be changed there freely and close unsaved. Check the Project Settings header (Save Template) before moving sliders.
-> - Two app tabs share the graphics card. Close Claude's tab when Dana tests. Reload after editing `trees/` or `shaders/trees/`; run `node scripts/checkShaders.mjs` after any `.glsl` edit.
+> **State.** Committed today: trees and shrubs on the chunk, the height capture (plants and rocks read the drawn ground on the GPU, `[S98]`), camera-relative drawing for plants and rocks, the walk-lag fixes (`[B213]`, `[B217]`, `[B218]`). Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
 >
-> **How to work.** Claude acts as tech lead: flag and recommend, every change needs Dana's go on a numbered plan; a clear directive is the go. Use the design system's patterns exactly (copy how neighbor sections are built). Imitate the references in `docs/references/`. Only what reads from walking height. Short replies.
+> **Pick up exactly here (Dana's order, 2026-11-27).**
+> 1. **Scattering and the forest look.** The life grid grows each species (own moisture, temperature and sun genes; seeds near parents for clumps; shade; thinning; placement reads each species' amount). Sources read: Deussen 1998, Lane and Prusinkiewicz 2002 (largest first, per-pair kernels), Beneš 2002, Makowski 2019. No large empty areas: hardy sparse plants everywhere except truly impossible ground.
+> 2. **Plant evolution and growth stages.** Plants of one species at different ages, so some are small and young and some old and large, growing over the World Clock; evolution of the species' genes across eras, as algae and moss already do (`[S87]`).
+> 3. **Wind, next step (proposed, not approved):** Zioma's trunk motion (GPU Gems 3 ch. 6: a lean plus a spring-back that overshoots, faster small waves, motion across the wind, a phase per plant, stiffer plants slower and smaller) so plants never stand still between gusts, and a stronger `MAIN_BEND`. Dana kept the leaf flutter after testing it again (2026-11-27).
 >
-> **Next, in order (Dana, 2026-11-17).**
-> 1. Scattering: one placement plan for everything that grows, in height layers as Horizon Zero Dawn places vegetation from density maps: trees and shrubs from the species engine (Dana has saved shrubs for it), a grass layer of instanced blades near the camera, weeds as small species. Woods versus lone trees (Spread gene); per-tree hue variation; the bloom joins the chunk; then a Trees track with humus and mutation per era. A Tendril shrub family (curly limbs, Cup leaves).
-> 2. Flowers, after scattering: a stem and a flower-head part, big and small; research flower heads first.
-> 3. Stored eras and Play. 4. The run popup.
-> - 🟡 Dana to check: erosion as a World Clock track scrubbing a real run on the chunk. 📌 Delete `erosion/ErosionTimeline.tsx` once confirmed.
-> - 💡 Glowing parts can still clip toward white at high Glow (no tone mapping in the Tree view); Dana lowered Glow instead. Tone mapping the halo only if it comes back.
+> **Open bugs from this round:** frames uneven, the GPU at 21 ms a frame, mostly the ground (`[B219]`); the far window's 4 MB copies (`[B220]`, fix agreed); flutter measured from the coarse height (`[B221]`); pictures don't sway (`[B222]`); plants switch to finer detail too close, visibly (`[B223]`); the walk-mode start lands on a lake (`[B214]`).
 >
-> Weekly push: only when Dana says so; the next is Session 14.
+> **Small fixes agreed, not built:** `[B215]` plants under water and the tide; stop building the unused far-mesh level (`minPixels: Infinity` in `LODS`); the readout's "Skipped: too steep" now always reads 0 (the steep test moved to the GPU).
 >
-> `[B168]` is tabled by Dana until she asks; the shadow hard edge (`[B193]`) waits. Open alongside: rock scattering (`[B189]`), shadow flicker (`[B191]`), `[B164]` in walk mode by lakes, moss skirt at rock bases (deferred, `[S95]`).
+> **Dana's requests for later:** more variation within a species, creepers drawn to trees, temperature in the biome mutations, Tree view colors matching the scene's light, the eye height, flowers.
+>
+> **Rules learned this round.** Measure on the GPU itself, never ask Dana to judge by eye; her questions are answered before any code. List every CPU reader of a value before moving it to the GPU. Test the way Dana does: walk mode, up close, several spots.
+>
+> `[B168]` is tabled by Dana until she asks; the shadow hard edge (`[B193]`) waits. Open alongside: rock scattering (`[B189]`), shadow flicker (`[B191]`), `[B164]`, pan lag (`[B211]`).
 ---
 
 ## 🧭 Direction

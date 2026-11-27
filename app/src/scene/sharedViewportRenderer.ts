@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import * as THREE from 'three';
 import { renderer as createRenderer } from './renderer';
 import { ColorGrade, DEFAULT_COLOR_GRADE, type ColorGradeSettings } from './colorGrade';
+import { frameProfiler } from './frameProfiler';
 
 // One real WebGL resource (a texture, a render target) belongs to whichever
 // THREE.WebGLRenderer/context created it and cannot be bound in a different
@@ -118,8 +119,14 @@ export function useSharedViewportRenderer(containerRef: RefObject<HTMLElement | 
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container);
 
+    // The Debug view's Timing readout times every draw (scene/frameProfiler.ts).
+    frameProfiler.install(webglRenderer);
+    let lastFrameStart = performance.now();
+
     let animationFrameId: number;
     function animate() {
+      const frameStart = performance.now();
+      let scriptMs = 0;
       const containerRect = container!.getBoundingClientRect();
       const containerHeight = containerRect.height;
 
@@ -144,7 +151,9 @@ export function useSharedViewportRenderer(containerRef: RefObject<HTMLElement | 
           view.camera.aspect = aspect;
           view.camera.updateProjectionMatrix();
         }
+        const scriptStart = performance.now();
         view.onFrame?.();
+        scriptMs += performance.now() - scriptStart;
       };
 
       const graded = placed.filter((entry) => entry.view.graded);
@@ -152,23 +161,25 @@ export function useSharedViewportRenderer(containerRef: RefObject<HTMLElement | 
         grade.begin();
         for (const entry of graded) {
           prepare(entry);
-          grade.drawView(entry.view.scene, entry.view.camera, entry.left, entry.bottom, entry.width, entry.height);
+          frameProfiler.render(() => grade.drawView(entry.view.scene, entry.view.camera, entry.left, entry.bottom, entry.width, entry.height));
         }
-        grade.finish(container!.clientWidth, containerHeight);
+        frameProfiler.pass('color grade', () => grade.finish(container!.clientWidth, containerHeight));
+        // Drawn over the graded frame, so what they add (the walk map) isn't graded twice.
+        for (const entry of graded) entry.view.postRender?.(webglRenderer, entry.left, entry.bottom, entry.width, entry.height);
       } else {
         webglRenderer.setRenderTarget(null);
         webglRenderer.setScissorTest(false);
         webglRenderer.clear();
       }
       for (const entry of placed) {
-        if (entry.view.graded) continue;
+        if (graded.includes(entry)) continue;
         prepare(entry);
         webglRenderer.setRenderTarget(null);
         webglRenderer.setViewport(entry.left, entry.bottom, entry.width, entry.height);
         webglRenderer.setScissor(entry.left, entry.bottom, entry.width, entry.height);
         webglRenderer.setScissorTest(true);
         webglRenderer.clear(); // only its rectangle: the scissor holds
-        webglRenderer.render(entry.view.scene, entry.view.camera);
+        frameProfiler.render(() => webglRenderer.render(entry.view.scene, entry.view.camera));
         entry.view.postRender?.(webglRenderer, entry.left, entry.bottom, entry.width, entry.height);
       }
 
@@ -188,6 +199,8 @@ export function useSharedViewportRenderer(containerRef: RefObject<HTMLElement | 
         });
       }
 
+      frameProfiler.endFrame(frameStart - lastFrameStart, scriptMs, performance.now() - frameStart);
+      lastFrameStart = frameStart;
       animationFrameId = requestAnimationFrame(animate);
     }
     animate();

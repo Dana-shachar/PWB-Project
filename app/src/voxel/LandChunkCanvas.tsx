@@ -1,7 +1,10 @@
 import { useEffect, useImperativeHandle, useRef, forwardRef, type RefObject } from 'react';
+import { PEAK_FADE_WIDTH, SHORE_FADE_START } from '../vegetation/vegetationSettings';
 import * as THREE from 'three';
 import chunkVertexGlsl from '../shaders/terrain/chunk.vert.glsl?raw';
 import chunkFragmentBody from '../shaders/terrain/chunk.frag.glsl?raw';
+import waterLevelGlsl from '../shaders/terrain/waterLevel.glsl?raw';
+import groundCaptureFragmentBody from '../shaders/terrain/groundCapture.frag.glsl?raw';
 import terrainGlsl from '../shaders/terrain/terrain.glsl?raw';
 import landLayersGlsl from '../shaders/terrain/landLayers.glsl?raw';
 import noiseGlsl from '../shaders/heightmap/noise.glsl?raw'; // the life layers' patterns
@@ -17,11 +20,15 @@ import type { SharedViewportRenderer } from '../scene/sharedViewportRenderer';
 import { buildRampUniformArrays, MAX_COLOR_STOPS, type ColorStop } from '../planet/colorRamp';
 import { patchCenterDirection, type TerrainPatch } from '../planet/patch';
 import { LifeGrid } from '../biome/lifeGrid';
-import { RockScatter } from '../props/rockScatter';
+import { RockScatter, type RockGround } from '../props/rockScatter';
+import { TreeScatter } from '../vegetation/treeScatter';
+import { frameProfiler } from '../scene/frameProfiler';
+import { LIFE_GRID_SIZE } from '../biome/lifeGrid';
 import type { PropSettings } from '../props/propSettings';
 import type { DebugView, LifeProgress } from './landChunk';
 import { LIFE_SATURATION, landMiddleColor, lifeColors, rangeVector, geneOffset, type BiomeSettings, type Genome } from '../biome/plantTypes';
 import { ChunkPatchRenderer, type AdvanceChunkBase, type BakeChunkPatch } from './ChunkPatchRenderer';
+import { GroundCapture } from './groundCapture';
 import { chunkBaseDepth } from './chunkPatchMesh';
 import { groundHeightAt, raycastGround, type ChunkGround } from './chunkGround';
 import type { ElevationData } from './chunkGrid';
@@ -40,7 +47,8 @@ import { HeightmapPipeline } from '../map/heightmap';
 import { landRampFloor } from '../planet/seaLevel';
 import { MAX_WAVE_WIND } from '../planet/oceanSpectrum';
 
-const chunkFragmentGlsl = terrainGlsl + noiseGlsl + landLayersGlsl + lifeLayersGlsl + hazeGlsl + rockShadowsGlsl + chunkFragmentBody;
+const chunkFragmentGlsl = terrainGlsl + noiseGlsl + landLayersGlsl + lifeLayersGlsl + hazeGlsl + rockShadowsGlsl + waterLevelGlsl + chunkFragmentBody;
+const groundCaptureFragmentGlsl = waterLevelGlsl + groundCaptureFragmentBody;
 
 // For the single shared gumball (scene/sharedGumball.ts) to target this
 // view's camera when the land-chunk pane is selected — see ISSUES.md,
@@ -255,10 +263,11 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
   // Any prop change re-renders this component: a cheap "settings changed" signal for the walk map ([B168]).
   const settingsVersionRef = useRef(0);
   settingsVersionRef.current++;
-  const patchSettingsRef = useRef({ maxErrorPixels, maxHeight, heightBase, chunkSize, bakePatch, advanceChunkBase, chunkBaseTexture, chunkPreview, lakesOn, atmosphere, patch, radiusKm, groundHeights, biome, lifeYear, propSettings, lightFollowsCamera });
-  patchSettingsRef.current = { maxErrorPixels, maxHeight, heightBase, chunkSize, bakePatch, advanceChunkBase, chunkBaseTexture, chunkPreview, lakesOn, atmosphere, patch, radiusKm, groundHeights, biome, lifeYear, propSettings, lightFollowsCamera };
+  const patchSettingsRef = useRef({ maxErrorPixels, maxHeight, heightBase, chunkSize, bakePatch, advanceChunkBase, chunkBaseTexture, chunkPreview, lakesOn, atmosphere, patch, radiusKm, groundHeights, biome, lifeYear, propSettings, lightFollowsCamera, landColor: landMiddleColor(colorStops) });
+  patchSettingsRef.current = { maxErrorPixels, maxHeight, heightBase, chunkSize, bakePatch, advanceChunkBase, chunkBaseTexture, chunkPreview, lakesOn, atmosphere, patch, radiusKm, groundHeights, biome, lifeYear, propSettings, lightFollowsCamera, landColor: landMiddleColor(colorStops) };
 
   const cameraSizeRef = useRef(chunkSize); // the Size the camera's distance was set for
+  const debugViewRef = useRef(debugView);
   useImperativeHandle(
     handleRef,
     () => ({
@@ -340,6 +349,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     const walkMap = createChunkMap();
     let walkMapDrawnAt = -Infinity;
     let walkMapKey = ''; // the content the map last showed
+    let walkMapElement: HTMLElement | null = null; // the gumball's map box, where its image is drawn
     const walkEuler = new THREE.Euler();
     gumballTargetRef.current = {
       camera: perspectiveCamera,
@@ -362,10 +372,11 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       setWalkSpeed: (multiplier) => {
         walkMode.speedMultiplier = multiplier;
       },
-      walkMap: () => {
+      walkMap: (element) => {
+        walkMapElement = element;
         if (!walkMode.active) return null;
         walkEuler.setFromQuaternion(perspectiveCamera.quaternion, 'YXZ');
-        return { image: walkMap.canvas, x: perspectiveCamera.position.x, z: perspectiveCamera.position.z, yaw: walkEuler.y, chunkSize: patchSettingsRef.current.chunkSize };
+        return { x: perspectiveCamera.position.x, z: perspectiveCamera.position.z, yaw: walkEuler.y, chunkSize: patchSettingsRef.current.chunkSize };
       },
       teleport: (x, z) => walkMode.teleport(x, z),
     };
@@ -387,10 +398,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       const lakeHeight = lake === null ? null : Math.max(0, lake + heightBase) * Math.max(0, maxHeight);
       return sea === null ? lakeHeight : lakeHeight === null ? sea : Math.max(sea, lakeHeight);
     }
-    const walkMode = new WalkMode(perspectiveCamera, viewportElement, () => currentGround(), (x, z) => {
-      const renderer = sharedRendererRef.current.renderer;
-      return renderer ? patchRenderer.sampleHeight(renderer, x, z, Math.max(0, patchSettingsRef.current.maxHeight), patchSettingsRef.current.heightBase) : null;
-    }, waterHeightAt, () => {
+    const walkMode = new WalkMode(perspectiveCamera, viewportElement, () => currentGround(), (x, z) => groundCapture.heightAt(x, z), waterHeightAt, () => {
       perspectiveCamera.position.copy(orbitSaved.position);
       perspectiveCamera.up.copy(orbitSaved.up);
       orbitControls.target.copy(orbitSaved.target);
@@ -422,6 +430,13 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     // The ground for the cameras, picking and walk mode: the preview map's (chunkLakes.ground) once it has arrived. The
     // separate 257-sample grid was ~8 km off the drawn ground, up to 61 km, so the orbit camera sank into hills
     // (measured 2026-11-04); it stays only as the first frames' stand-in.
+    // The drawn ground's height on the CPU: the ground capture's copy where it holds it, else the coarse ground.
+    function drawnHeightAt(x: number, z: number): number | null {
+      const drawn = groundCapture.heightAt(x, z);
+      if (drawn !== null) return drawn;
+      const coarse = currentGround();
+      return coarse ? groundHeightAt(coarse, x, z) : null;
+    }
     function currentGround(): ChunkGround | null {
       const settings = patchSettingsRef.current;
       const preview = chunkLakes.ground;
@@ -439,7 +454,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       if (!ground) return;
       pickPointer.set(screenX, screenY);
       pickRay.setFromCamera(pickPointer, perspectiveCamera);
-      const hit = raycastGround(ground, pickRay.ray, ground.chunkSize * 4);
+      const hit = raycastGround(ground, pickRay.ray, ground.chunkSize * 4, drawnHeightAt);
       if (!hit) return;
       perspectiveCamera.getWorldDirection(viewDirection);
       orbitControls.target.copy(perspectiveCamera.position).addScaledVector(viewDirection, perspectiveCamera.position.distanceTo(hit));
@@ -509,6 +524,18 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
         uShadeChroma: { value: atmosphere.shadeChroma },
         uShadeHueTurn: { value: shadowHue / 360 },
         uPatchDebug: { value: 0 },
+        uPlantDensity: { value: null },
+        uCanopyMap: { value: null },
+        uCanopyFade: { value: new THREE.Vector2(0, 0) },
+        uDensityDebug: { value: 0 },
+        uPlantZones: { value: new THREE.Vector4(0.85, 0.12, 0.0018, 0.006) },
+        // The drawn ground's height for what stands on it (voxel/groundCapture.ts).
+        uCaptureHeight: { value: 0 },
+        uCaptureEye: { value: new THREE.Vector3() },
+        uGroundNear: { value: null },
+        uGroundNearWindow: { value: new THREE.Vector4() },
+        uGroundFar: { value: null },
+        uGroundFarWindow: { value: new THREE.Vector4() },
         uPatchColor: { value: new THREE.Color(0.5, 0.5, 0.5) }, // the coarse base mesh; each patch has its own
         uLifeAlgae: { value: null },
         uLifeMoss: { value: null },
@@ -660,6 +687,10 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     // Rocks (props/rockScatter.ts), per shown ground patch.
     const rockScatter = new RockScatter(material.uniforms);
     rockScatter.group.visible = false;
+    // Trees and shrubs (vegetation/treeScatter.ts), per shown ground patch, from the life grid's inputs.
+    const treeScatter = new TreeScatter(material.uniforms);
+    const plantMapsFor: { settings: unknown; enabled: boolean; debug: string; version: number } = { settings: null, enabled: false, debug: '', version: -1 };
+    treeScatter.group.visible = false;
     // The rocks' sun shadows: three.js's shadow map from a light along the scene's sun, its box following the eye and
     // snapped to whole shadow texels so the shadows don't shimmer as you move (stable shadow maps). Only rocks cast.
     const sunShadow = new THREE.DirectionalLight(0xffffff, 0); // casts only; our shaders do their own lighting
@@ -675,7 +706,8 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     function updateSunShadow(settings: typeof patchSettingsRef.current, renderer: THREE.WebGLRenderer) {
       if (!renderer.shadowMap.enabled) renderer.shadowMap.enabled = true;
       renderer.shadowMap.autoUpdate = false; // redrawn below only when the sun, the box or the rocks change (three.js docs)
-      sunShadow.castShadow = settings.propSettings.enabled;
+      const vegetation = settings.biome.vegetation;
+      sunShadow.castShadow = settings.propSettings.enabled || (settings.biome.enabled && (vegetation.trees.enabled || vegetation.shrubs.enabled));
       const toSun = frameLight.clone().normalize();
       shadowRotation.lookAt(toSun, new THREE.Vector3(), Math.abs(toSun.y) > 0.99 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0));
       const halfSize = walkMode.active ? WALK_SHADOW_HALF_SIZE : SHADOW_HALF_SIZE;
@@ -692,7 +724,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       sunShadow.position.copy(shadowCenter).addScaledVector(toSun, SHADOW_LIGHT_DISTANCE);
       sunShadow.target.updateMatrixWorld();
       sunShadow.updateMatrixWorld();
-      const key = [halfSize, toSun.x, toSun.y, toSun.z, shadowCenter.x, shadowCenter.y, shadowCenter.z, rockScatter.version, sunShadow.castShadow].join();
+      const key = [halfSize, toSun.x, toSun.y, toSun.z, shadowCenter.x, shadowCenter.y, shadowCenter.z, rockScatter.version, treeScatter.version, sunShadow.castShadow].join();
       if (key !== shadowKey) {
         shadowKey = key;
         renderer.shadowMap.needsUpdate = true;
@@ -703,7 +735,21 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       const heightTexture = material.uniforms.uChunkHeightMap.value as THREE.Texture | null;
       if (!rockRenderer || !heightTexture) return;
       updateSunShadow(settings, rockRenderer);
-      rockScatter.update(rockRenderer, patchRenderer.shownPatches(rockRenderer), {
+      const shownPatches = patchRenderer.shownPatches();
+      // Only the ground's changed areas are redrawn into the capture; taken every frame so they never pile up.
+      const changedAreas = patchRenderer.takeChangedAreas();
+      const vegetation = settings.biome.vegetation;
+      const uniforms = material.uniforms;
+      groundCapture.update(rockRenderer, patchRenderer, {
+        eye: walkMode.active ? walkMode.captureEye() : perspectiveCamera.position,
+        reachKm: Math.max(settings.propSettings.drawDistance, vegetation.trees.drawDistance, vegetation.shrubs.drawDistance),
+        topY: (Math.max(uniforms.uElevationMax.value as number, 0) + (uniforms.uHeightBase.value as number) + 1) * (uniforms.uMaxHeight.value as number) + 1,
+        bottomY: -1,
+        chunkSize: uniforms.uChunkSize.value as number,
+        changedAreas,
+        key: [uniforms.uSeaLevel.value, uniforms.uWaterOn.value, chunkLakes.texture.uuid, chunkLakes.texture.version, uniforms.uMaxHeight.value, uniforms.uHeightBase.value, uniforms.uChunkSize.value].join(),
+      });
+      const ground: RockGround = {
         chunkHeightMap: heightTexture,
         heightMapGreenChannel: material.uniforms.uHeightMapGreenChannel.value > 0.5,
         lakeLevels: chunkLakes.texture,
@@ -713,13 +759,26 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
         chunkSize: material.uniforms.uChunkSize.value as number,
         elevationMin: material.uniforms.uElevationMin.value as number,
         elevationMax: material.uniforms.uElevationMax.value as number,
-        sampleGround: (x, z) => patchRenderer.sampleGround(rockRenderer, x, z, material.uniforms.uMaxHeight.value as number, material.uniforms.uHeightBase.value as number),
-      }, perspectiveCamera, Math.max(1, viewportElement!.clientHeight), settings.propSettings);
+        groundAt: (x, z) => {
+          const coarse = currentGround();
+          return coarse ? groundHeightAt(coarse, x, z) : null;
+        },
+        drawnAt: drawnHeightAt,
+        drawnVersion: groundCapture.version,
+      };
+      const viewHeight = Math.max(1, viewportElement!.clientHeight);
+      rockScatter.update(rockRenderer, shownPatches, ground, perspectiveCamera, viewHeight, settings.propSettings);
+      // Trees grow from the life grid, so they show only with the Biome on.
+      if (settings.biome.enabled) {
+        treeScatter.update(rockRenderer, ground, perspectiveCamera, viewHeight, settings.biome.vegetation, settings.biome.treeSpecies, settings.landColor, lifeGrid, LIFE_GRID_SIZE, performance.now() / 1000, atmosphereRef.current.wind);
+      }
     }
-    const patchRenderer = new ChunkPatchRenderer(material);
+    const patchRenderer = new ChunkPatchRenderer(material, groundCaptureFragmentGlsl);
+    const groundCapture = new GroundCapture(material.uniforms);
     patchRenderer.group.visible = false;
     scene.add(patchRenderer.group);
     scene.add(rockScatter.group);
+    scene.add(treeScatter.group);
     patchRendererRef.current = patchRenderer;
     const water = createChunkWater();
     const chunkLakes = new ChunkLakes();
@@ -729,6 +788,11 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     waterRef.current = water;
     const sky = createSkyDome();
     scene.add(sky.mesh);
+    // The Timing readout names each draw by these (scene/frameProfiler.ts); plants tag their own meshes.
+    patchRenderer.group.userData.timingPart = 'ground';
+    rockScatter.group.userData.timingPart = 'rocks';
+    water.mesh.userData.timingPart = 'water';
+    sky.mesh.userData.timingPart = 'sky and clouds';
     skyRef.current = sky;
     const patchFrustum = new THREE.Frustum();
     const patchViewMatrix = new THREE.Matrix4();
@@ -777,7 +841,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       } else {
         orbitControls.update();
         const ground = currentGround();
-        const groundHeight = ground ? groundHeightAt(ground, perspectiveCamera.position.x, perspectiveCamera.position.z) : null;
+        const groundHeight = ground ? drawnHeightAt(perspectiveCamera.position.x, perspectiveCamera.position.z) : null;
         const waterHeight = waterHeightAt(perspectiveCamera.position.x, perspectiveCamera.position.z);
         const floorHeight = Math.max(groundHeight ?? 0, waterHeight ?? -Infinity);
         keepAboveFlatGround(orbitControls, perspectiveCamera, floorHeight, patchSettingsRef.current.chunkSize, Math.max(patchSettingsRef.current.maxHeight, 0));
@@ -806,11 +870,25 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       updateSkyDomeFrame(sky, perspectiveCamera, frameLight, atmosphereRef.current.wind, deltaSeconds);
       updateChunkWaterFrame(water, perspectiveCamera.position, deltaSeconds, viewportElement!.clientWidth * window.devicePixelRatio);
       rockScatter.group.visible = patchRenderer.group.visible && patchSettingsRef.current.propSettings.enabled;
+      treeScatter.group.visible = patchRenderer.group.visible && patchSettingsRef.current.biome.enabled;
       if (!patchRenderer.group.visible) {
         water.mesh.visible = waterWantedRef.current;
         return;
       }
       const settings = patchSettingsRef.current;
+      // The plant maps (density view, far tint) update only when what they're built from changes: the Vegetation
+      // settings (a new object on any edit), the Biome switch, the debug view, or new inputs or species.
+      const vegetation = settings.biome.vegetation;
+      if (vegetation !== plantMapsFor.settings || settings.biome.enabled !== plantMapsFor.enabled || debugViewRef.current !== plantMapsFor.debug || treeScatter.mapVersion !== plantMapsFor.version) {
+        Object.assign(plantMapsFor, { settings: vegetation, enabled: settings.biome.enabled, debug: debugViewRef.current, version: treeScatter.mapVersion });
+        if (debugViewRef.current === 'density') material.uniforms.uPlantDensity.value = treeScatter.densityMap(vegetation);
+        // The far tint, the last step of the detail chain: in from where the trees end (their draw distance, the
+        // impostors' reach) to half again past it, off with the Biome or the trees. Fade span inferred, TUNABLE.
+        const canopyMap = settings.biome.enabled && vegetation.trees.enabled ? treeScatter.canopyMap(vegetation) : null;
+        material.uniforms.uCanopyMap.value = canopyMap;
+        (material.uniforms.uCanopyFade.value as THREE.Vector2).set(vegetation.trees.drawDistance, canopyMap ? vegetation.trees.drawDistance * 1.5 : 0);
+        (material.uniforms.uPlantZones.value as THREE.Vector4).set(vegetation.treeLine, PEAK_FADE_WIDTH, vegetation.shoreGap * SHORE_FADE_START, vegetation.shoreGap);
+      }
       updateLife(settings);
       updateRocks(settings);
       perspectiveCamera.updateMatrixWorld();
@@ -848,7 +926,14 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       if (preview && lakeRenderer) chunkLakes.update(lakeRenderer, preview, water.tide.baseSeaLevel, settings.atmosphere, squareSizeKm(settings.patch, settings.radiusKm), settings.radiusKm, settings.lakesOn, Math.max(settings.maxHeight, 0) * 1000);
       material.uniforms.uLakeCells.value = chunkLakes.texture.image.width;
     }
-    sharedRenderer.registerView('landChunk', { scene, camera: perspectiveCamera, elementRef: viewportRef, onFrame, graded: true });
+    // The walk map's image straight from its render target onto the canvas, under the map's box (voxel/chunkMap.ts).
+    const postRender = (renderer: THREE.WebGLRenderer) => {
+      if (!walkMode.active || !walkMapElement || walkMapElement.style.display === 'none') return;
+      const box = walkMapElement.getBoundingClientRect();
+      const canvasBox = renderer.domElement.getBoundingClientRect();
+      walkMap.draw(renderer, box.left - canvasBox.left, canvasBox.bottom - box.bottom, box.width, box.height);
+    };
+    sharedRenderer.registerView('landChunk', { scene, camera: perspectiveCamera, elementRef: viewportRef, onFrame, graded: true, postRender });
 
     return () => {
       viewportElement.removeEventListener('pointerdown', pivotOnGround, { capture: true });
@@ -862,10 +947,12 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       clearTimeout(lifeTimer);
       lifeGrid.dispose();
       rockScatter.dispose();
+      treeScatter.dispose();
       walkMap.dispose();
       walkMode.dispose();
       orbitControls.dispose();
       patchRenderer.dispose();
+      groundCapture.dispose();
       material.dispose();
       water.dispose();
       chunkLakes.dispose();
@@ -944,6 +1031,13 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
   useEffect(() => {
     const material = materialRef.current;
     if (material) material.uniforms.uPatchDebug.value = debugView === 'patches' ? 1 : 0;
+    if (material) material.uniforms.uDensityDebug.value = debugView === 'density' ? 1 : 0;
+    frameProfiler.enabled = debugView === 'timing';
+    frameProfiler.reset();
+    if (material) material.visible = true; // whatever the readout last switched off comes back
+    if (waterRef.current) waterRef.current.mesh.material.visible = true;
+    if (skyRef.current) (skyRef.current.mesh.material as THREE.Material).visible = true;
+    debugViewRef.current = debugView;
   }, [debugView]);
 
   // Toon shading (atmosphere's shade settings).

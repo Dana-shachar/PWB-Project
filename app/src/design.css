@@ -1141,6 +1141,32 @@ input[type='range'].ui-dual-hue-handle:disabled::-webkit-slider-thumb {
   border-radius: 4px;
   background: color-mix(in srgb, var(--color-system-gray) 60%, transparent);
 }
+/* The Debug view's Timing readout (scene/TimingReadout.tsx): the debug frame at the view's top left. */
+.timing-readout {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  box-sizing: border-box;
+  padding: var(--gap-sm);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-system-gray) 60%, transparent);
+  font: 400 var(--font-size-xs) var(--font-ui);
+  color: var(--color-text);
+  pointer-events: none;
+}
+.timing-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gap-sm);
+}
+.timing-row--total {
+  font-weight: 600;
+}
 .debug-view-title {
   font: 400 var(--font-size-xs) var(--font-ui);
   color: var(--color-text);

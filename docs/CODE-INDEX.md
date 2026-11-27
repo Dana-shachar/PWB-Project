@@ -273,8 +273,12 @@
 - Talks to: `heightmap.ts`, `PlanetPatchRenderer`, `sharedViewportRenderer`.
 
 **scene/sharedViewportRenderer.ts**
-- What it is: the one WebGL renderer both panes share. A view can draw over itself right after it is drawn (`postRender`, the Tree view's bloom).
+- What it is: the one WebGL renderer both panes share. A view can draw over itself right after it is drawn (`postRender`: the Tree view's bloom; graded views after the grade, the walk map).
 - Key names: `useSharedViewportRenderer`, `registerView`, `postRender`.
+
+**scene/frameProfiler.ts**, **scene/TimingReadout.tsx**
+- What it is: Debug view → Timing: each part's draw time (finished per draw), script time, three.js's own prep, and time outside the frame. Chrome's `gl.finish` returns at once, so the per-part numbers are CPU submission; for GPU time use a timer query (`EXT_disjoint_timer_query_webgl2`, `[B219]`).
+- Key names: `frameProfiler` (`enabled`, `install`, `pass`, `render`, `endFrame`, `costs`, `prepMs`, `outsideMs`), `TimingReadout`.
 
 **scene/sceneControls.ts**
 - What it is: lighting and grid state, including whether the light follows the camera (on by default). The lighting saves and undoes with the planet through `PlanetSettings.lighting` (`[S88]`); grid and walk field of view are view settings.
@@ -331,7 +335,7 @@
 
 **voxel/ChunkPatchRenderer.ts**
 - What it is: bakes, builds and swaps the chunk's patches; each patch material shares the chunk material's uniforms.
-- Key names: `ChunkPatchRenderer` (`configure`, `update`, `rebakeAll`, `clear`, `fitBounds`, `sampleHeight` and `sampleGround`: the drawn ground's height and slope from the deepest shown patch, the actual triangle `chunk.vert.glsl` draws (`drawnRaw`, `bakeAt`, `lakeRim`, `triangleIndex`), from a CPU copy read once without stalling (`requestHeights`), `shownPatches` (`ShownChunkPatch`, for props), `settled`: every wanted patch built and shown; `groundReady`: every patch baked from the finished map, which the water and base wait for (`[B192]`); per-patch `uMorphStart`/`uMorphEnd`, `uEdgeFiner` from `edgeFinerVector`; `finerEdgeFade` mirrors the shader's), `EDGE_FADE_CELLS`, `BakeChunkPatch` (patch, target, root).
+- Key names: `ChunkPatchRenderer` (`configure`, `update`, `rebakeAll`, `clear`, `fitBounds`, `shownPatches` (`ShownChunkPatch`, for the rocks' density bakes), `takeChangedAreas` (where the drawn ground changed, for the height capture), `withCaptureMaterials` (each patch drawn unlit for the capture, `captureMaterial`), `settled`: every wanted patch built and shown; `groundReady`: every patch baked from the finished map, which the water and base wait for (`[B192]`); per-patch `uMorphStart`/`uMorphEnd`, `uEdgeFiner` from `edgeFinerVector`; `finerEdgeFade` mirrors the shader's), `EDGE_FADE_CELLS`, `BakeChunkPatch` (patch, target, root).
 - Talks to: `bakePatchInto` on `SceneCanvasHandle`, `chunkPatchMesh.ts`.
 
 **voxel/chunkPatchMesh.ts**
@@ -341,7 +345,8 @@
 **scene/walkMode.ts**
 - What it is: the chunk's person view. Drag to look, long-press to walk forward (`HOLD_TO_WALK_MS`; dragging then steers), WASD or arrows to move, arrows turn, R/F look up and down, Shift runs, `[` `]` or the wheel scale speed (default 10x), Esc leaves. A 1.5 s fly-in eases the camera from the orbit view.
 - Key names: `WalkMode` (`enter`, `exit`, `update`, `progress`, `travelScale`, `speedMultiplier`, `holding`), `EYE_HEIGHT_METERS`, `WALK_SPEED_MPS`, `RUN_MULTIPLIER`, `HOLD_TO_WALK_MS`, `eyeHeightMeters` (set by the Eye height slider), `GROUND_PROBE_METERS`, `placeEye` (eases both ways, never closer than `MIN_CLEARANCE_METERS` to the floor), `settleEye` (run after the patch swap), `teleport` (the walk map's glide, `JUMP_ARC_SHARE`), `flyIn`; water rules `getWaterHeight` (the sea or a lake at a point), `nearestShore`, `nearestCoarseAbove`, `SHORE_INLAND_METERS`, `SHORE_VERIFY_ATTEMPTS` (walking stops at the shore, entering over water starts on the nearest shore, the eye never goes under the sea).
-- Talks to: `LandChunkCanvas.tsx` (saves and restores the orbit camera, eases fov/near/far with `progress`), `ChunkPatchRenderer.sampleHeight` for the eye height.
+- Also: `captureEye` (the landing spot during a fly-in or jump, so the height capture draws once there).
+- Talks to: `LandChunkCanvas.tsx` (saves and restores the orbit camera, eases fov/near/far with `progress`), `GroundCapture.heightAt` for the eye height.
 
 **voxel/chunkWater.ts**
 - What it is: the chunk's water, TDM's Seascape on a sheet that stands flat at the sea and at each lake's level, recolored by the water ramp, see-through in the shallows, with shore and crest foam, and side walls down to the chunk's base.
@@ -352,12 +357,17 @@
 - Key names: `ChunkLakes` (`update`, `texture` RGBA: level, tide share, spill height, unused; `levelAt`, `drawnLevelAt` the sheet's own reach, `seaReaches`, `ground` the preview map's heights for detail selection and the cameras), `uChunkLakeLevels`; `getChunkPreview` in `map/heightmap.ts`.
 
 **voxel/chunkMap.ts**
-- What it is: the walk map, the chunk drawn from above with the scene's own materials into a 256-pixel image while walking, redrawn only when its content changes (`[B168]`); the gumball shows it with the walker's dot and turns a click into a `teleport`.
-- Key names: `createChunkMap` (clears its target first: the shared renderer has `autoClear` off), `WALK_MAP_MIN_GAP_MS`, `settingsVersionRef` and `walkMapKey` in `LandChunkCanvas.tsx`, `shownVersion` on `ChunkPatchRenderer`, `walkMap`/`teleport` on `GumballTarget`, `drawWalkMap` and `handleMapClick` in `scene/Gumball.tsx`.
+- What it is: the walk map, the chunk drawn from above with the scene's own materials into a 256-pixel image while walking, redrawn only when its content changes (`[B168]`), then drawn straight from that image onto the canvas under the map's box (no copy back, `[B213]`); the gumball draws only the walker's dot and turns a click into a `teleport`.
+- Key names: `createChunkMap` (`draw`; clears its target first: the shared renderer has `autoClear` off), `postRender` on the chunk view, `WALK_MAP_MIN_GAP_MS`, `settingsVersionRef` and `walkMapKey` in `LandChunkCanvas.tsx`, `shownVersion` on `ChunkPatchRenderer`, `walkMap`/`teleport` on `GumballTarget`, `drawWalkMap` and `handleMapClick` in `scene/Gumball.tsx`.
 
 **voxel/chunkGround.ts**
 - What it is: ground height anywhere on the chunk, for camera picking and collision.
-- Key names: `ChunkGround`, `groundHeightAt` (rows run opposite to z, `[B63]`), `raycastGround`.
+- Key names: `ChunkGround`, `groundHeightAt` (the coarse preview map; rows run opposite to z, `[B63]`), `raycastGround` (takes a height function: `drawnHeightAt` in `LandChunkCanvas.tsx`).
+
+**voxel/groundCapture.ts**
+- What it is: the drawn ground's height for everything that stands on it (`[S98]`). The shown patches are drawn from above into two wrapping float windows around the eye (near 4 km at 2 m, far at least 8 km), redrawing only uncovered strips and changed areas; plants and rocks read them in their shaders. The walk camera reads a small block copied back; the CPU reads `GroundMirror`, each window shrunk to cells of lowest and highest height.
+- Key names: `GroundCapture` (`update`, `heightAt`, `version`, `updateEye`, `drawRect`, `render`), `CaptureWindow` (`originFor`, aligned to whole mirror cells), `GroundMirror` (`reduce`, `flush`, `rangeAt`), `CaptureGround`, `GroundCaptureInputs`, `NEAR_SPAN_KM`, `FAR_MIN_SPAN_KM`, `FAR_REFRESH_KM`, `EYE_TEXELS`, `EYE_REFRESH_KM`, `MIRROR_CELLS`.
+- Talks to: `shaders/terrain/groundCapture.glsl` (`groundAt`), `groundCapture.frag.glsl`, `groundReduce.vert.glsl` and `groundReduce.frag.glsl`, `waterLevel.glsl`; `uCaptureHeight` and `uCaptureEye` in `chunk.vert.glsl`.
 
 **voxel/LandChunkCanvas.tsx**
 - What it is: the chunk view, its chunk material (shared by the voxel mesh and every patch), map-style orbit (`zoomToCursor`, pivot on the ground under the cursor) and the patch renderer.
@@ -488,11 +498,16 @@
 
 **props/propSettings.ts**, **props/rockScatter.ts**
 - What it is: rocks on the chunk (`[S91]`), per shown ground patch: a density pass per patch from its own bake, dithered into rocks in doubling size bands (a nearer patch adds smaller bands), placed on the drawn ground, drawn as 8 instanced convex-hull shapes; only rocks covering 2 pixels, nearest patches' biggest first. Generation is spread over frames.
-- Key names: `PropSettings` (`boulders`, `smallRocks`, `shoreRocks`, `size`, `largestBoulder`, `drawDistance`, `patchiness`, `reach`, `hueTurn`, `hueRange`, `saturation`, `seed`), `RockScatter` (`update`, `version`, `drawnCount`), `RockGround` (incl. `sampleGround`), `ROCK_PATCH_GRID`, `GENERATE_MS_PER_FRAME`, `SHAPE_FAMILIES`, `HULL_POINTS`, `FLAT_BASE_SHARE`, `BOULDERS_PER_M2`, `SMALL_PER_M2`, `SHORE_PER_M2`, `CLUSTER_SHARE`, `CLUSTER_SPREAD`, `REFERENCE_HEIGHT` (`worldScale`), `MIN_PIXELS`, `SINK_SHARE`, `TILT_SHARE`, `MAX_ROCKS`, `MAX_PATCH_ROCKS`, `bandShare`, `sizeBetween`, `patchRaw`.
-- Talks to: `ChunkPatchRenderer.shownPatches` and `sampleGround`, the chunk material's uniforms (shared), `readRenderTargetAsync`.
+- Key names: `PropSettings` (`boulders`, `smallRocks`, `shoreRocks`, `size`, `largestBoulder`, `drawDistance`, `patchiness`, `reach`, `hueTurn`, `hueRange`, `saturation`, `seed`), `RockScatter` (`update`, `version`, `drawnCount`), `RockGround` (`groundAt` the coarse map, `drawnAt` and `drawnVersion` the drawn ground's CPU copy; shared with the plants), `ROCK_PATCH_GRID`, `GENERATE_MS_PER_FRAME`, `SHAPE_FAMILIES`, `HULL_POINTS`, `FLAT_BASE_SHARE`, `BOULDERS_PER_M2`, `SMALL_PER_M2`, `SHORE_PER_M2`, `CLUSTER_SHARE`, `CLUSTER_SPREAD`, `REFERENCE_HEIGHT` (`worldScale`), `MIN_PIXELS`, `SINK_SHARE`, `TILT_SHARE`, `MAX_ROCKS`, `MAX_PATCH_ROCKS`, `bandShare`, `sizeBetween`.
+- Talks to: `ChunkPatchRenderer.shownPatches`, the chunk material's uniforms (shared), `readRenderTargetAsync`.
+
+**vegetation/treeScatter.ts**, **vegetation/vegetationSettings.ts**, **vegetation/impostor.ts**, **vegetation/plantStats.ts**, **vegetation/PlantsReadout.tsx**
+- What it is: trees and shrubs on the chunk: placed on fixed 250 m tiles from the life grid's inputs (Horizon Zero Dawn, Ghost of Tsushima), only changed tiles re-placed; each species a few generated individuals drawn instanced at detail levels by size on screen, pictures (impostors) below 120 px. Heights, water and steep rejection come from the height capture in the shaders; the CPU picks detail levels from `RockGround.drawnAt`.
+- Key names: `TreeScatter` (`update`, `recheck`, `generate`, `place`, `buildIndividual`, `setLevel`, `canopyMap`, `densityMap`, `drawnStats`), `LODS`, `MIN_PIXELS`, `RECHECK_METERS`, `MAX_SLOPE_COS`, `SINK_SHARE`, `MAX_PLANTS`, `VegetationSettings`, `bakeImpostor`, `plantStats` (the Plant density readout).
+- Talks to: `trees/treeLook.ts` (`chunkTreeMaterial`, `updateTreeWind`), `shaders/trees/tree.vert.glsl` (`CHUNK_TREE`: drawn camera-relative, `[B218]`), `biome/lifeGrid.ts` (`readInputs`).
 
 **shaders/props/** (`rockDensity.frag.glsl`, `rock.vert.glsl`, `rock.frag.glsl`, `rockShadows.glsl`)
-- What it is: the per-patch density (fields by `FIELD_SIZE_M`, below cliffs by the shadow angle, shore band, boulders thinning with height `BOULDER_THIN_FROM`/`TO`, none under water); the rock shape (noise off on the flat base, `uShapeBottom`, eye-relative `vFromEye` for flat faces, 2-pixel and draw-distance fades); the rock look (palette hue range and saturation, plain toon facets, darker at the base, other rocks' shadows); the rocks' cast shadows (`rockShadowAmount`: toon feather edge, by sun facing, box-edge fade; `applyRockShadow`: multiply).
+- What it is: the per-patch density (fields by `FIELD_SIZE_M`, below cliffs by the shadow angle, shore band, boulders thinning with height `BOULDER_THIN_FROM`/`TO`, none under water); the rock shape (noise off on the flat base, `uShapeBottom`, set on the drawn ground and leaned to its slope, `uRockTilt`, drawn camera-relative, eye-relative `vFromEye` for flat faces, 2-pixel and draw-distance fades); the rock look (palette hue range and saturation, plain toon facets, darker at the base, other rocks' shadows); the rocks' cast shadows (`rockShadowAmount`: toon feather edge, by sun facing, box-edge fade; `applyRockShadow`: multiply).
 
 **shaders/biome/** (`lifeInputs.frag.glsl`, `lifeStep.frag.glsl`, `lifeSum.frag.glsl`, `lifeShore.frag.glsl`, `lifeLayers.glsl`)
 - What it is: the grid's inputs pass and yearly step (one pass per target, `uOutput`; `uAlgaeCleared` for a replaced variant), the era totals summed on the GPU (`lifeSum`), the distance to water by jump flooding (`lifeShore`, `shoreWetness`), and the drawn layer: `lifeShoreWetness`, `lifeSuitability` (the grid's rule per pixel), `lifeLayer` (Berg's height blend on suitability mixed with a detail by `mask.w`, top-down and edge masks), `lifeColor` (a type's color, linear), `lifeBreakup` (moss's large-scale breakup noise: Breakup size `patternMeters`, Breakup amount `breakupShare`), `LIFE_MAX_COVER`, `lifeTint` (the ground tinted, its lightness kept), `lifeSampleSmooth` (cubic B-spline read of the grid).

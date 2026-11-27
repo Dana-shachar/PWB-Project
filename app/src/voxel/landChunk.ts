@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { SceneCanvasHandle } from '../scene/SceneCanvas';
 
 // The chunk's debug draw mode (DebugViewControl.tsx); a view setting, not saved.
-export type DebugView = 'normal' | 'patches';
+export type DebugView = 'normal' | 'patches' | 'density' | 'timing'; // density: where plants grow; timing: cost per part (scene/frameProfiler.ts)
 
 export interface LifeProgress {
   share: number;

@@ -38,6 +38,7 @@ export interface TreeGenes {
   hueRange: number; // how far individuals of the species turn from its hues, ± degrees, from each one's seed
   glow: number; // a soft light at the leaf tips, 0 none to 1; grows with the tree (trees/treeLook.ts)
   fireflies: number; // floating lights around the canopy at full size, 0 none (trees/treeLights.ts)
+  spread: number; // seed dispersal, 0 dense woods to 1 lone trees (vegetation/treeScatter.ts); placement only
 }
 
 export interface TreeSpecies {
@@ -65,7 +66,7 @@ export const SHRUB_FAMILY_OPTIONS: { value: ShrubFamily; label: string }[] = [
 ];
 export const isShrub = (family: TreeFamily): family is ShrubFamily => SHRUB_FAMILY_OPTIONS.some((option) => option.value === family);
 
-type ShapeGenes = Omit<TreeGenes, 'family' | 'seed' | 'hueTurn' | 'leafOffset' | 'trunkOffset' | 'trunkTopOffset' | 'tipTurn' | 'hueRange' | 'glow' | 'fireflies'>;
+type ShapeGenes = Omit<TreeGenes, 'family' | 'seed' | 'hueTurn' | 'leafOffset' | 'trunkOffset' | 'trunkTopOffset' | 'tipTurn' | 'hueRange' | 'glow' | 'fireflies' | 'spread'>;
 export type NumericShapeGene = Exclude<keyof ShapeGenes, 'leafPart' | 'leafPart2' | 'leafPart3'>;
 
 // Each numeric shape gene's range, the sliders' and New species' own. Inferred, TUNABLE.
@@ -94,14 +95,14 @@ export const TREE_FAMILIES: Record<TreeFamily, ShapeGenes> = {
   creeping: { height: 0.3, trunkRadius: 0.4, limbs: 10, limbAngle: 85, limbLength: 6, limbStart: 0, gnarliness: 0.15, bend: 0, twigs: 2, leafCount: 4, leafSize: 1.5, leafSizeRange: 0.4, leafAngle: 60, leafPart: 'blade', leafPart2: 'none', leafPart3: 'none', partMix: 0, droop: 0.2, baseSwell: 0 },
 };
 
-export const DEFAULT_TREE_GENES: TreeGenes = { family: 'clumps', seed: 1, ...TREE_FAMILIES.clumps, hueTurn: -30, leafOffset: 40, trunkOffset: 150, trunkTopOffset: 30, tipTurn: 0, hueRange: 0, glow: 0, fireflies: 0 };
+export const DEFAULT_TREE_GENES: TreeGenes = { family: 'clumps', seed: 1, ...TREE_FAMILIES.clumps, hueTurn: -30, leafOffset: 40, trunkOffset: 150, trunkTopOffset: 30, tipTurn: 0, hueRange: 0, glow: 0, fireflies: 0, spread: 0.3 };
 const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
 
 // The three groups a species' randomizing can keep (each locked by its padlock in the Trees panel).
 export type GeneGroup = 'shape' | 'leaves' | 'color' | 'effects';
 export type GeneLocks = Record<GeneGroup, boolean>;
 export const NO_LOCKS: GeneLocks = { shape: false, leaves: false, color: false, effects: false };
-const SHAPE_KEYS = ['family', 'height', 'trunkRadius', 'baseSwell', 'limbs', 'limbAngle', 'limbLength', 'limbStart', 'gnarliness', 'bend', 'twigs'] as const;
+const SHAPE_KEYS = ['family', 'height', 'trunkRadius', 'baseSwell', 'limbs', 'limbAngle', 'limbLength', 'limbStart', 'gnarliness', 'bend', 'twigs', 'spread'] as const;
 const LEAF_KEYS = ['leafPart', 'leafPart2', 'leafPart3', 'partMix', 'leafCount', 'leafSize', 'leafSizeRange', 'leafAngle', 'droop'] as const;
 const COLOR_KEYS = ['hueTurn', 'leafOffset', 'trunkOffset', 'trunkTopOffset', 'tipTurn', 'hueRange'] as const;
 const EFFECT_KEYS = ['glow', 'fireflies'] as const;
@@ -138,7 +139,7 @@ export function randomTreeGenes(current: TreeGenes, locks: GeneLocks, harmonyOff
   shape.bend = Math.min(1, Math.max(-1, start.bend + (Math.random() * 2 - 1) * 0.4)); // around the family's pull, either sign
   shape.droop = Math.random() * 2 - 1; // up or down, either way
   const turn = () => Math.round(Math.random() * 120 - 60);
-  const rolled: TreeGenes = { family, seed: Math.floor(Math.random() * 1e9), ...shape, hueTurn: Math.round(Math.random() * 360 - 180), leafOffset: turn(), trunkOffset: pick(harmonyOffsets) * pick([1, -1]), trunkTopOffset: turn(), tipTurn: turn(), hueRange: Math.round(Math.random() * 40), glow: Math.random() < 0.5 ? 0 : Math.random() * 0.6, fireflies: Math.random() < 0.6 ? 0 : Math.round(Math.random() * FIREFLIES_MAX * 0.5) };
+  const rolled: TreeGenes = { family, seed: Math.floor(Math.random() * 1e9), ...shape, hueTurn: Math.round(Math.random() * 360 - 180), leafOffset: turn(), trunkOffset: pick(harmonyOffsets) * pick([1, -1]), trunkTopOffset: turn(), tipTurn: turn(), hueRange: Math.round(Math.random() * 40), glow: Math.random() < 0.5 ? 0 : Math.random() * 0.6, fireflies: Math.random() < 0.6 ? 0 : Math.round(Math.random() * FIREFLIES_MAX * 0.5), spread: Math.random() };
   return keepLeavesReadable(keepLocked(rolled, current, locks));
 }
 
@@ -160,6 +161,7 @@ export function varyTreeGenes(current: TreeGenes, locks: GeneLocks, mutationRate
   varied.hueRange = Math.round(nudge(current.hueRange ?? 0, 0, HUE_RANGE_MAX));
   varied.glow = nudge(current.glow ?? 0, 0, 1);
   varied.fireflies = Math.round(nudge(current.fireflies ?? 0, 0, FIREFLIES_MAX));
+  varied.spread = nudge(current.spread ?? DEFAULT_TREE_GENES.spread, 0, 1);
   if (Math.random() < PART_CHANGE_CHANCE) varied.leafPart = pick(LEAF_PART_OPTIONS).value;
   if (Math.random() < PART_CHANGE_CHANCE) varied.leafPart2 = pick(LEAF_PART_OPTIONS).value;
   varied.seed = Math.floor(Math.random() * 1e9);

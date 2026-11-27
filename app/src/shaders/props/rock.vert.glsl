@@ -5,6 +5,11 @@
 // patch's ground, sunk and leaning with the slope (set on the CPU from the patch's own heights).
 uniform float uShapeSeed;
 uniform float uShapeBottom; // the shape's flat base (props/rockScatter.ts)
+uniform float uShapeHeight; // the shape's own height, base to top
+uniform float uRockSink; // sunk by this share of its height (rockScatter.ts SINK_SHARE)
+uniform float uRockTilt; // leans this share of the way to the slope (TILT_SHARE)
+uniform float uMaxHeight;
+uniform float uHeightBase;
 uniform float uPixelsPerUnit; // screen pixels a world unit spans at distance 1 (view height / 2 tan(fov / 2))
 uniform float uChunkSize;
 uniform vec3 uCameraPosition;
@@ -28,7 +33,24 @@ void main() {
   float baseFade = smoothstep(uShapeBottom, uShapeBottom + 0.1, position.y);
   vec3 shape = position * (1.0 + SHAPE_NOISE * baseFade * simplexNoise3D(position * SHAPE_FREQUENCY, uShapeSeed));
   vec3 center = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  vec3 placed = center;
   vec3 offset = mat3(modelMatrix) * mat3(instanceMatrix) * shape; // from the rock's center, small
+  vRock = aRock;
+  // On the drawn ground (groundCapture.glsl), leaning toward its slope; the slope left after leaning sinks the low side
+  // more. Placement set it upright on the coarse map, which stays where the capture doesn't reach.
+  GroundSample ground = groundAt(center.xz);
+  if (ground.found) {
+    vec3 lean = normalize(mix(vec3(0.0, 1.0, 0.0), ground.normal, uRockTilt));
+    float rockHeight = length(instanceMatrix[1].xyz);
+    float radius = 0.5 * max(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz));
+    float leftover = acos(clamp(dot(lean, ground.normal), -1.0, 1.0));
+    float lift = -uShapeBottom * rockHeight - uRockSink * uShapeHeight * rockHeight - radius * tan(leftover);
+    center = vec3(center.x, ground.height, center.z) + lean * lift;
+    // Rotates up onto lean (Rodrigues, with sin * axis = up x lean).
+    vec3 axis = vec3(lean.z, 0.0, -lean.x);
+    offset = offset * lean.y + cross(axis, offset) + axis * dot(axis, offset) / (1.0 + lean.y);
+    vRock.z = ground.height / max(uMaxHeight, 1e-9) - uHeightBase;
+  }
   vec3 world = center + offset;
   float size = max(length(instanceMatrix[0].xyz), max(length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)));
   float pixels = size * uPixelsPerUnit / max(distance(uCameraPosition, center), 1e-6);
@@ -40,11 +62,13 @@ void main() {
   vWorldPosition = world;
   vLocal = shape;
   vHeightShare = position.y + 0.5;
-  vRock = aRock;
   vSizeMeters = size * 1000.0;
   vChunkUv = center.xz / uChunkSize + 0.5;
   vec4 worldPosition = vec4(world, 1.0);
   vec3 transformedNormal = normalMatrix * normal;
   #include <shadowmap_vertex>
-  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+  // Drawn relative to the camera (as tree.vert.glsl): the placed center through modelViewMatrix, built in double
+  // precision on the CPU, then the small moves (onto the ground, the shape) added after.
+  vec3 viewCenter = (modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  gl_Position = projectionMatrix * vec4(viewCenter + mat3(viewMatrix) * ((center - placed) + offset), 1.0);
 }

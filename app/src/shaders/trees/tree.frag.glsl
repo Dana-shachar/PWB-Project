@@ -28,6 +28,11 @@ uniform float uShadeFeather;
 uniform float uShadeLift;
 uniform float uShadeChroma;
 uniform float uShadeHueTurn;
+uniform float uCaptureMode; // vegetation/impostor.ts: 1 the surface color before light, 2 the normal, 0 lit as usual
+#ifdef CHUNK_TREE
+uniform vec3 uCameraPosition;
+varying float vLodPixels;
+#endif
 varying vec3 vWorldPosition;
 varying vec3 vWorldNormal;
 varying vec3 vLocal;
@@ -40,6 +45,9 @@ const float GLOW_STRENGTH = 0.75; // the glow's brightness at Glow 1, added unli
 const float JOINT_BLEND = 0.15; // share of a leaf part, from its base, that blends from its branch's color. TUNABLE
 
 void main() {
+  #ifdef CHUNK_TREE
+    if (lodFadeDiscard(vLodPixels)) discard;
+  #endif
   float gradient;
   if (uIsLeaf > 0.5) {
     float heightShare = (vLocal.y - uCanopyBottom) / max(uCanopyTop - uCanopyBottom, 1e-3);
@@ -63,6 +71,8 @@ void main() {
 
   vec3 normal = normalize(vWorldNormal);
   if (!gl_FrontFacing) normal = -normal; // thin parts are seen from both sides
+  if (uCaptureMode > 1.5) { gl_FragColor = vec4(normal * 0.5 + 0.5, 1.0); return; }
+  if (uCaptureMode > 0.5) { gl_FragColor = vec4(surfaceColor, 1.0); return; }
   vec3 up = vec3(0.0, 1.0, 0.0);
   vec3 lightDir = normalize(uLightDirection);
   float diffuse = softDiffuse(normal, lightDir, uDiffuseWrap) * uLightIntensity;
@@ -80,6 +90,9 @@ void main() {
     // A soft emission toward each tip, light of its own rather than lit by the sun.
     glow = mix(uTipColorA, uTipColorB, 0.5) * uGlow * GLOW_STRENGTH * smoothstep(0.15, 1.0, vAlong);
   }
+  #ifdef CHUNK_TREE
+    litColor = applyHaze(litColor, vWorldPosition, uCameraPosition, lightDir); // on the chunk: its haze (haze.glsl)
+  #endif
   gl_FragColor = vec4(uBloomPass > 0.5 ? glow : litColor + glow, 1.0);
   #include <colorspace_fragment>
 }

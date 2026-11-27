@@ -3,6 +3,8 @@ import type { DebugView } from './landChunk';
 const OPTIONS: { value: DebugView; label: string }[] = [
   { value: 'normal', label: 'Normal' },
   { value: 'patches', label: 'Patches' },
+  { value: 'density', label: 'Plant density' },
+  { value: 'timing', label: 'Timing' },
 ];
 
 // A debug draw mode for the chunk, left of the view pill (Dana, 2026-11-11, moved 2026-11-18): a label and a dropdown in the

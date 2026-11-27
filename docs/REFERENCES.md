@@ -1,6 +1,6 @@
 # 📚 References
 
-`Last updated: 2026-11-11`
+`Last updated: 2026-11-27`
 
 *Every outside source this project relies on, with what it is and what was taken from it. Cited once here, linked from everywhere else.*
 
@@ -241,8 +241,18 @@
 
 **Procedural tree wind as a random process** · Renaldas Zioma (EA DICE), GPU Gems 3 ch. 6, 2007 · `method used`
 - Tree motion is treated as random rather than simulated; a heavier, less elastic tree gets a smaller amplitude and lower frequency.
-- Used: the stiffness rule behind each tree's sway (stouter trees bend less).
-- *[GPU Gems 3, ch. 6](https://developer.nvidia.com/gpugems/gpugems3/part-i-geometry/chapter-6-gpu-generated-procedural-wind-animations-trees). Search summary 2026-11-17, chapter not read in full*
+- The trunk is the main cue from afar, the branches up close. The trunk's motion is a sum of chosen frequency bands: a lean away from the wind, a spring-back that overshoots when the wind drops, and higher-frequency noise for the small branches; a smaller motion across the wind and a slight twist. Each branch gets a random phase so branches don't move in step.
+- Used: the stiffness rule behind each tree's sway (stouter trees bend less). Proposed next: its trunk motion, so plants never stand still between gusts.
+- *[GPU Gems 3, ch. 6](https://developer.nvidia.com/gpugems/gpugems3/part-i-geometry/chapter-6-gpu-generated-procedural-wind-animations-trees). Read in full 2026-11-27 (pasted by Dana)*
+
+**Drawing relative to the camera** · Unreal Engine (Large World Coordinates), Cesium · `method used`
+- 32-bit floats lose precision far from the origin, so vertices jitter from frame to frame. Unreal's rendering docs recommend shader math in translated (camera-relative) world space; Cesium's `czm_translateRelativeToEye` makes positions relative to the eye to remove jitter at large coordinates.
+- Used (`[B218]`): plants, pictures and rocks are drawn camera-relative: the base through `modelViewMatrix`, built in double precision on the CPU, then the small moves added.
+- *[Unreal, Large World Coordinates rendering](https://dev.epicgames.com/documentation/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5) · [Cesium, czm_translateRelativeToEye](https://cesium.com/downloads/cesiumjs/releases/b28/Documentation/czm_translateRelativeToEye.html). Searched 2026-11-27*
+
+**Foliage reads the drawn terrain's height from a capture** · Unreal runtime virtual textures; the Terra grass demo; the UE5 Procedural Grass plugin · `method used`
+- The landscape's height is drawn from above into a texture that foliage samples in its vertex shader, so plants sit on the ground as drawn without the CPU knowing its fine height.
+- Used (`[S98]`): the shown patches drawn from above into two wrapping windows (`voxel/groundCapture.ts`), read by plants and rocks. ⚠️ Links not recorded when read (2026-11-25); to add at the next docs pass.
 
 **Beaufort wind speed** · WMO formula `v = 0.836 · B^1.5` m/s · `method used`
 - Used: the Atmosphere's Wind (Beaufort 0 to 12) becomes a share of force 12's speed for the trees' sway (`windShare` in `trees/treeLook.ts`). Recalled, not re-read.
@@ -541,12 +551,14 @@
 **Geometry clipmaps, nested grids around the viewer** · Losasso & Hoppe (SIGGRAPH 2004) · `referenced, not yet matched`
 - caches terrain as nested regular grids centered on the viewer, stored as vertex buffers and incrementally refilled as the camera moves, so detail is dense nearby and coarser far away without re-tiling the whole surface each frame
 - the established answer for [B28], same family as Cesium's own tiling, worth citing on its own since it's the specific technique real terrain engines use to get LOD without a resolution ceiling from one shared map
+- Used (2026-11-26): the height capture's windows wrap around (toroidal addressing), so moving the eye redraws only the strip it uncovers (`voxel/groundCapture.ts`).
 - Read 2026-11-09 (section 6.2, the course folder's PDF): each level blends into the next coarser one near its outer boundary, a weight that "ramps up linearly to reach 1 at the outer perimeter" over n/10 grid units, so the boundary is the coarser shape exactly; T-junction cracks left on the boundary are closed with zero-area triangles (the extra points lie on the coarse edge). Planned for the seams in `[B171]`.
 - *[hhoppe.com/proj/geomclipmap](https://hhoppe.com/proj/geomclipmap/) · [GPU Gems 2, ch. 2](https://developer.nvidia.com/gpugems/gpugems2/part-i-geometric-complexity/chapter-2-terrain-rendering-using-gpu-based-geometry). Verified 2026-10-14.*
 
 **CDLOD, per-vertex morphing between LOD levels** · Strugar (2009) · `referenced, not yet matched`
 - each vertex morphs individually based on its own distance from the camera, so neighboring tiles at different LOD levels never show a visible seam, a quadtree picks which tiles are active
 - an alternative/complementary technique to geometry clipmaps for the same [B28] problem, worth knowing both exist rather than just one
+- Used (2026-11-27): each quadtree node keeps its lowest and highest height for culling; the CPU's copy of the drawn ground (`GroundMirror`) keeps the same per cell (`[B217]`).
 - Read 2026-11-09 (the paper's text): every quadtree node stores the minimum and maximum height of the heightmap area it covers, and its bounding box from those drives both the range test for detail and frustum culling. Taken for the chunk's patch boxes (`[B167]`).
 - Read 2026-11-09 (its reference code, `CDLODQuadTree.cpp`, `CDLODTerrain.vsh`): LOD ranges are shares of one view distance, each twice the next (`LODLevelDistanceRatio` 2), blends over the last part of each range (`MorphStartRatio`), and `m_visDistTooSmall` flags a node reaching past its parent's blend start. The paper: edge vertices "must remain exactly the same as the ones on the neighbouring nodes", heights sampled "using a consistent filter"; its "Granularity issues" section warns rough terrain needs different settings.
 - *[CDLOD terrain reference implementation](https://github.com/tschie/terrain-cdlod). Verified 2026-10-14.*

@@ -68,6 +68,7 @@ interface SavedChunkDeps {
   setCameraView: (view: ChunkCameraView, sizeKm: number) => void;
   sharedRenderer: SharedViewportRenderer;
   notify: (message: string) => void;
+  settingsLoads: number; // counts project loads (planet/planetControls.ts)
 }
 
 export function useSavedChunks(deps: SavedChunkDeps) {
@@ -86,6 +87,16 @@ export function useSavedChunks(deps: SavedChunkDeps) {
   }, [seeded, patch, chunkSize, setList]);
 
   const active = list.find((chunk) => isShowingChunk(chunk, patch, chunkSize)) ?? null;
+
+  // Every project opens on its Main chunk (Dana, 2026-11-18), whatever area it was left on.
+  const openedForLoadRef = useRef(-1);
+  useEffect(() => {
+    if (!seeded || openedForLoadRef.current === deps.settingsLoads) return;
+    openedForLoadRef.current = deps.settingsLoads;
+    const main = depsRef.current.list?.find((chunk) => chunk.id === MAIN_ID);
+    if (main && !isShowingChunk(main, depsRef.current.patch, depsRef.current.chunkSize)) show(main);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per project load
+  }, [seeded, deps.settingsLoads]);
 
   // The first time a saved chunk's view settles, its thumbnail is taken from it.
   const activeId = active?.id ?? null;

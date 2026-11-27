@@ -132,7 +132,7 @@ export function TreeViewCanvas({ viewportRef, sharedRenderer, species, landColor
     // Only what changed is redone ([B203]): shape genes rebuild the tree, Fireflies only its lights, and the look
     // (hues, Color range, Glow, land color, shade) only updates uniforms.
     for (const each of shown) {
-      const { hueTurn, leafOffset, trunkOffset, trunkTopOffset, tipTurn, hueRange, glow, fireflies, ...shapeGenes } = each.genes;
+      const { hueTurn, leafOffset, trunkOffset, trunkTopOffset, tipTurn, hueRange, glow, fireflies, spread: _spread, ...shapeGenes } = each.genes; // Spread places trees on the chunk only
       const shapeKey = JSON.stringify(shapeGenes);
       const fireflyKey = String(fireflies); // their places come from shape genes (seed, leaf size), their number from this
       const lookKey = JSON.stringify([hueTurn, leafOffset, trunkOffset, trunkTopOffset, tipTurn, hueRange, glow, landColor, shade]);

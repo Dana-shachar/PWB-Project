@@ -35,7 +35,8 @@ export interface GumballTarget {
   // Sets walk mode's eye height above the ground, in meters.
   setEyeHeight?: (meters: number) => void;
   // The walk map (voxel/chunkMap.ts): its latest image, the walker's spot and facing, and the chunk's width.
-  walkMap?: () => { image: HTMLCanvasElement; x: number; z: number; yaw: number; chunkSize: number } | null;
+  // element: the map's box, where the target draws the map's image onto the shared canvas (voxel/chunkMap.ts).
+  walkMap?: (element: HTMLElement | null) => { x: number; z: number; yaw: number; chunkSize: number } | null;
   // Puts the walker at a spot on the chunk, in world units.
   teleport?: (x: number, z: number) => void;
 }
@@ -377,7 +378,7 @@ export class Gumball {
   // A click on the map stands the walker at the same spot on the chunk.
   private handleMapClick = (event: MouseEvent) => {
     const target = this.targets.length === 1 ? this.targets[0] : undefined;
-    const map = target?.walkMap?.();
+    const map = target?.walkMap?.(this.mapCanvas);
     if (!target?.teleport || !map || !this.mapCanvas) return;
     const rect = this.mapCanvas.getBoundingClientRect();
     const u = (event.clientX - rect.left) / rect.width;
@@ -385,13 +386,13 @@ export class Gumball {
     target.teleport((u - 0.5) * map.chunkSize, (v - 0.5) * map.chunkSize);
   };
 
-  // Draws the map image with the walker's dot and a short mark for where they face.
+  // Draws the walker's dot and a short mark for where they face, over the map's image.
   private drawWalkMap(): void {
-    const map = this.targets.length === 1 ? this.targets[0].walkMap?.() : null;
+    const map = this.targets.length === 1 ? this.targets[0].walkMap?.(this.mapCanvas) : null;
     const context = this.mapCanvas?.getContext('2d');
     if (!map || !context) return;
     const size = WALK_MAP_PIXELS;
-    context.drawImage(map.image, 0, 0, size, size);
+    context.clearRect(0, 0, size, size); // the map's image shows through from the canvas below
     const dotX = (map.x / map.chunkSize + 0.5) * size;
     const dotY = (map.z / map.chunkSize + 0.5) * size;
     const accent = getComputedStyle(this.container).getPropertyValue('--color-accent').trim() || '#e5c11f';

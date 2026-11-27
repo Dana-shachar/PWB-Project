@@ -36,6 +36,8 @@ import { DebugViewControl } from './voxel/DebugViewControl';
 import { useAreaSelect } from './voxel/areaSelect';
 import { SaveChunkIcon, SelectAreaIcon } from './ui/icons';
 import { useSavedChunks } from './voxel/savedChunks';
+import { TimingReadout } from './scene/TimingReadout';
+import { PlantsReadout } from './vegetation/PlantsReadout';
 import { Toast } from './ui/Toast';
 
 const INITIAL_LAYER_ID = 'layer-1';
@@ -147,6 +149,7 @@ function App() {
     setCameraView: (view, sizeKm) => landChunkHandleRef.current?.setCameraView(view, sizeKm),
     sharedRenderer: sharedViewportRenderer,
     notify: project.notify,
+    settingsLoads: planetControls.settingsLoads,
   });
   const chunkAlreadySaved = savedChunks.activeId !== null;
   const showSaveChunk = (landChunk.viewMode === 'planet' || landChunk.viewMode === 'split') && (areaSelect.selecting || areaSelect.frameVersion > 0);
@@ -540,6 +543,8 @@ function App() {
                 )
               }
             />
+            {landChunk.debugView === 'timing' && landChunk.viewMode !== 'planet' && landChunk.viewMode !== 'tree' && <TimingReadout />}
+            {landChunk.debugView === 'density' && landChunk.viewMode !== 'planet' && landChunk.viewMode !== 'tree' && <PlantsReadout />}
             {areaSelect.sizeLabel && (
               <div className="area-size-label" style={{ left: areaSelect.sizeLabel.x, top: areaSelect.sizeLabel.y }}>
                 {Math.round(areaSelect.sizeLabel.km).toLocaleString()} km

@@ -359,6 +359,7 @@ export function usePlanetControls(scene: { lighting: LightingSettings; applyLigh
   const [biome, setBiome] = useState<BiomeSettings>(DEFAULT_BIOME_SETTINGS);
   const [props, setProps] = useState<PropSettings>(DEFAULT_PROP_SETTINGS);
   const [savedChunks, setSavedChunks] = useState<SavedChunk[] | null>(null); // null until seeded (voxel/savedChunks.ts)
+  const [settingsLoads, setSettingsLoads] = useState(0); // counts project loads, so the Main chunk opens after each
   // Heightmap self-shadowing — land chunk only for now, see shaders/
   // terrain.glsl for why the planet's curved surface is a separate step.
   const [shadowsEnabled, setShadowsEnabled] = useState(DEFAULT_PLANET_SETTINGS.shadowsEnabled);
@@ -447,6 +448,7 @@ export function usePlanetControls(scene: { lighting: LightingSettings; applyLigh
     setSpin({ ...DEFAULT_SPIN, ...settings.spin });
     scene.applyLighting(settings.lighting);
     setSavedChunks(migrateSavedChunks(settings.savedChunks));
+    setSettingsLoads((count) => count + 1);
   }
 
   // A project with nothing saved yet (new, or an old save from before this
@@ -493,6 +495,7 @@ export function usePlanetControls(scene: { lighting: LightingSettings; applyLigh
     props,
     savedChunks,
     setSavedChunks,
+    settingsLoads,
     updateProps: (changes: Partial<PropSettings>) => setProps((previous) => ({ ...previous, ...changes })),
     shadowsEnabled,
     setShadowsEnabled,

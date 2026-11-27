@@ -106,6 +106,18 @@ export class WalkMode {
     this.onExit = onExit;
   }
 
+  // Where the ground capture centers: the landing spot during a fly-in or jump (drawn once, ready on arrival, as engines
+  // stream a teleport's destination ahead), else the camera.
+  private landing = new THREE.Vector3();
+  captureEye(): THREE.Vector3 {
+    const transition = this.transition;
+    if (!transition) return this.camera.position;
+    // Before the fly-in's first step sets it.
+    const ground = transition.elapsed === 0 ? this.getGround() : null;
+    if (ground) this.landing.set(transition.endX, this.heightAt(ground, transition.endX, transition.endZ) + this.eyeHeightMeters / METERS_PER_UNIT, transition.endZ);
+    return this.landing;
+  }
+
   private heightAt(ground: ChunkGround, x: number, z: number): number {
     return this.getGroundHeight(x, z) ?? groundHeightAt(ground, x, z) ?? 0;
   }
@@ -388,6 +400,7 @@ export class WalkMode {
     const raw = Math.min(1, transition.elapsed / TRANSITION_SECONDS);
     const eased = raw < 0.5 ? 4 * raw ** 3 : 1 - (-2 * raw + 2) ** 3 / 2;
     const endY = this.heightAt(ground, transition.endX, transition.endZ) + this.eyeHeightMeters / METERS_PER_UNIT;
+    this.landing.set(transition.endX, endY, transition.endZ);
     const x = THREE.MathUtils.lerp(transition.startPosition.x, transition.endX, eased);
     const z = THREE.MathUtils.lerp(transition.startPosition.z, transition.endZ, eased);
     // A jump arcs up in the middle and never dips under the ground it passes over.

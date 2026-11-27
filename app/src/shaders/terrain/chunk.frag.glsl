@@ -36,6 +36,12 @@ uniform vec4 uMossVariantBrightness;
 uniform float uBiomeOn;
 // The Patches debug view (voxel/DebugViewControl.tsx): each ground patch tinted its own color.
 uniform float uPatchDebug;
+uniform sampler2D uPlantDensity; // vegetation/treeScatter.ts: R trees, G shrubs, where each can grow (0 to 1)
+uniform float uDensityDebug; // the Debug view's Plant density: green where trees grow, yellow where only shrubs do
+uniform sampler2D uCanopyMap; // vegetation/treeScatter.ts: RGB the canopy color of what grows there, A its cover
+uniform vec4 uPlantZones; // vegetationSettings.ts zoneShare: x tree line, y its fade width, z and w the shore fade
+uniform vec2 uCanopyFade; // km from the eye: the far tint fades in from x to y, as the drawn trees fade out
+const float CANOPY_TINT = 0.8; // how much the far tint covers the ground where plants fully cover it. TUNABLE
 uniform vec3 uPatchColor;
 // Per life type (lifeLayers.glsl lifeLayer): hue, shade, mask (x: brightness), velvet (w: shine).
 uniform vec4 uAlgaeHue;
@@ -90,7 +96,6 @@ uniform vec2 uPatchUvMin;
 uniform vec2 uPatchUvMax;
 // The whole chunk's texture, so shadows march across patch borders without seams.
 uniform sampler2D uChunkHeightMap;
-uniform sampler2D uChunkLakeLevels; // voxel/chunkLakes.ts
 // The voxel mesh's gradient step in uv (patches use texelStepUv instead).
 uniform float uGradientStepUv;
 // A patch's bake size and border; 0 samples means the voxel mesh's plain uv.
@@ -100,7 +105,6 @@ uniform float uHeightBase; // as chunk.vert.glsl
 // Where the edge lies under the sea, the water wall covers the whole side (chunkWaterWall.frag.glsl), so the land's
 // side is dropped there: one surface, no layering (Dana, 2026-11-03).
 uniform float uWaterOn;
-uniform float uSeaLevel;
 uniform float uMaxHeight; // world-unit height a raw value of 0.5 displaces to (effectiveHeightScale in landChunk.ts)
 // Three.js built-in, auto-set but not auto-declared in the fragment stage —
 // same reason fragment.glsl (the planet) declares it, needed here to turn a
@@ -152,6 +156,15 @@ varying float vDisplace;
 // one triangle (smoothMesh.ts), unlike vDisplace above, so the elevation
 // ramp below can switch its height source with no interpolation seam.
 varying float vIsTopSurface;
+
+// vegetationSettings.ts zoneShare: plants thin toward the chunk's peaks and at shores (its nearest water, as placement).
+float plantZoneShare(float raw, vec2 chunkUv) {
+  float relief = max(uElevationMax - uElevationMin, 1e-6);
+  float aboveWater = (raw - waterLevelAt(chunkUv)) / relief;
+  float peak = 1.0 - smoothstep(uPlantZones.x, uPlantZones.x + uPlantZones.y, (raw - uElevationMin) / relief);
+  float shore = aboveWater < 0.0 ? 0.0 : smoothstep(uPlantZones.z, uPlantZones.w, aboveWater);
+  return peak * shore;
+}
 
 void main() {
   // A cut side's wall is only ever seen from outside; from inside it stands behind the ground, and far away the depth
@@ -292,7 +305,21 @@ void main() {
   surfaceColor = mix(surfaceColor, lifeTint(surfaceColor, algaeColor, algaeBrightness), algaeCover * LIFE_MAX_COVER);
   surfaceColor = mix(surfaceColor, lifeTint(surfaceColor, mossColor, mossBrightness), mossCover * LIFE_MAX_COVER);
   // The land's wall always runs from the base up to the ground; water sits on top of it (chunkWaterWall.frag.glsl).
+  // Far forests (as engines show them past the trees' draw distance): the ground takes the canopy color where plants grow.
+  if (uCanopyFade.y > 0.0 && vIsTopSurface > 0.5) { // the ground only: walls repeat the top edge's uv down
+    vec2 canopyUv = vWorldPosition.xz / uChunkSize + 0.5; // chunk uv, as placement and the life grid
+    vec4 canopy = texture2D(uCanopyMap, canopyUv);
+    canopy.a *= plantZoneShare(elevationRaw, canopyUv);
+    float far = smoothstep(uCanopyFade.x, uCanopyFade.y, distance(uCameraPosition, vWorldPosition));
+    surfaceColor = mix(surfaceColor, canopy.rgb, canopy.a * far * CANOPY_TINT);
+  }
   if (uPatchDebug > 0.5) surfaceColor = mix(surfaceColor, uPatchColor, 0.6);
+  if (uDensityDebug > 0.5) {
+    vec2 densityUv = vWorldPosition.xz / uChunkSize + 0.5;
+    vec2 plants = texture2D(uPlantDensity, densityUv).rg * plantZoneShare(elevationRaw, densityUv);
+    vec3 tint = plants.r > 0.02 ? vec3(0.1, 0.75, 0.25) : vec3(0.95, 0.8, 0.2);
+    surfaceColor = mix(surfaceColor * 0.35, tint, clamp(max(plants.r, plants.g) * 1.5, 0.0, 1.0));
+  }
 
   specular *= mix(1.0, uAlgaeVelvet.w, algaeCover) * mix(1.0, uMossVelvet.w, mossCover); // each type's shine
   vec3 litColor = surfaceColor * (fill + diffuse) + specular;

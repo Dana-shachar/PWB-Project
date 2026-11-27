@@ -10,6 +10,7 @@ import densityGlsl from '../shaders/props/rockDensity.frag.glsl?raw';
 import rockVertexBody from '../shaders/props/rock.vert.glsl?raw';
 import rockFragmentBody from '../shaders/props/rock.frag.glsl?raw';
 import { readRenderTargetAsync } from '../map/heightmap';
+import groundCaptureGlsl from '../shaders/terrain/groundCapture.glsl?raw';
 import { seededRandom } from '../biome/plantTypes';
 import { PATCH_BORDER_TEXELS } from '../planet/patch';
 import type { ShownChunkPatch } from '../voxel/ChunkPatchRenderer';
@@ -40,9 +41,6 @@ const FLAT_BASE_SHARE = 0.2; // of a rock's height cut flat at its base. TUNABLE
 const BOULDERS_PER_M2 = 3 / 100;
 const SMALL_PER_M2 = 1.2;
 const SHORE_PER_M2 = 2.5;
-// Rocks scale with the landscape: sizes multiply, and counts per area divide by its square, by the terrain's height
-// scale against this reference, so small rocks read from the eye heights a big, tall world needs. TUNABLE
-const REFERENCE_HEIGHT = 5;
 const SMALLEST_BOULDER = 1;
 const SMALL_SIZE = [0.15, 0.7];
 // Small rocks gather around boulders as a Thomas cluster process (Neyman-Scott: parents, children spread around each by
@@ -55,6 +53,7 @@ const SINK_SHARE = 0.1;
 const TILT_SHARE = 0.5;
 const MAX_ROCKS = 15000; // drawn at once, nearest patches first. TUNABLE, to fit measured counts
 const MAX_PATCH_ROCKS = 5000; // per patch, so a far patch can't crowd out near ones
+const REFILL_KM = 0.003; // the drawn set is rebuilt after the eye moves this far (3 m), not every frame while walking. TUNABLE
 
 export interface RockGround {
   chunkHeightMap: THREE.Texture;
@@ -66,8 +65,13 @@ export interface RockGround {
   chunkSize: number;
   elevationMin: number; // raw, the land's range
   elevationMax: number;
-  // The drawn ground at chunk point (x, z) (ChunkPatchRenderer.sampleGround), so rocks sit on what is drawn.
-  sampleGround: (x: number, z: number) => { height: number; normal: THREE.Vector3 } | null;
+  // The coarse ground's world height at chunk point (x, z) (voxel/chunkGround.ts); shaders set rocks and plants on the
+  // drawn ground (shaders/terrain/groundCapture.glsl).
+  groundAt: (x: number, z: number) => number | null;
+  // The drawn ground's height for what the CPU decides (detail levels, distances): the ground capture's CPU copy, else
+  // the coarse ground; drawnVersion changes as the copy fills in.
+  drawnAt: (x: number, z: number) => number | null;
+  drawnVersion: number;
 }
 
 interface Rock {
@@ -83,13 +87,14 @@ interface Rock {
 
 interface PatchRocks {
   bakeCount: number;
-  densityKey: string; // the ground and settings its density was made with
+  densityKey: number; // the density version (ground and settings) it was made with
   density: Float32Array | null;
   pending: boolean;
   lowestBand: number; // the smallest size band generated, by the patch's distance
   active: boolean; // in view and within the draw distance: only these get rocks and are drawn
-  layoutKey: string;
+  layoutKey: number;
   rocks: Rock[];
+  job: Iterator<void, Rock[]> | null; // placement in progress, a row of cells at a time
   distance: number;
 }
 
@@ -131,21 +136,14 @@ function sizeBetween(random: () => number, a: number, b: number): number {
   return (a ** -3 - random() * (a ** -3 - b ** -3)) ** (-1 / 3);
 }
 
-// The raw height at chunk uv (u, v) from a patch's CPU heights, bilinear (ChunkPatchRenderer.sampleHeight's mapping).
-function patchRaw(patch: ShownChunkPatch, u: number, v: number): number {
-  const { data, size } = patch.heights!;
-  const { minU, minV, maxU, maxV } = patch.fractions;
-  const tx = Math.min(size - 1.001, Math.max(0, PATCH_BORDER_TEXELS + ((u - minU) / (maxU - minU)) * (patch.samples - 1)));
-  const ty = Math.min(size - 1.001, Math.max(0, PATCH_BORDER_TEXELS + ((v - minV) / (maxV - minV)) * (patch.samples - 1)));
-  const x0 = Math.floor(tx);
-  const y0 = Math.floor(ty);
-  const bx = tx - x0;
-  const by = ty - y0;
-  const at = (col: number, row: number) => data[row * size + col];
-  return (at(x0, y0) * (1 - bx) + at(x0 + 1, y0) * bx) * (1 - by) + (at(x0, y0 + 1) * (1 - bx) + at(x0 + 1, y0 + 1) * bx) * by;
-}
-
 let nextRockId = 1;
+
+// Whether any input differs from last frame's, compared value by value.
+function changed(previous: unknown[], next: unknown[]): boolean {
+  if (previous.length !== next.length) return true;
+  for (let i = 0; i < next.length; i++) if (previous[i] !== next[i]) return true;
+  return false;
+}
 
 export class RockScatter {
   group = new THREE.Group();
@@ -173,6 +171,12 @@ export class RockScatter {
   private drawnSignature = '';
   private worldScale = { value: 1 };
   private lastFill = new THREE.Vector3(Infinity, 0, 0);
+  private drawnVersion = -1;
+  private drawnCenter = new THREE.Vector3();
+  private densityInputs: unknown[] = [];
+  private layoutInputs: unknown[] = [];
+  private densityVersion = 0;
+  private layoutVersion = 0;
 
   // shared: the chunk material's uniforms, so the rocks follow its light, ramp, haze and shadows.
   constructor(shared: Record<string, THREE.IUniform>) {
@@ -203,7 +207,7 @@ export class RockScatter {
     });
     this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.densityMaterial));
 
-    const vertexShader = noiseGlsl + '\n' + rockVertexBody;
+    const vertexShader = noiseGlsl + '\n' + groundCaptureGlsl + '\n' + rockVertexBody;
     const fragmentShader = terrainGlsl + '\n' + noiseGlsl + '\n' + landLayersGlsl + '\n' + hazeGlsl + '\n' + rockShadowsGlsl + '\n' + rockFragmentBody;
     const capacity = Math.ceil((MAX_ROCKS / SHAPE_COUNT) * 2);
     this.meshes = Array.from({ length: SHAPE_COUNT }, (_, index) => {
@@ -211,7 +215,7 @@ export class RockScatter {
         vertexShader,
         fragmentShader,
         lights: true, // three.js's shadow uniforms (shared with the chunk material)
-        uniforms: { ...shared, uShapeSeed: { value: index + 1 }, uShapeBottom: { value: -0.5 }, uHueTurn: this.hueTurn, uHueRange: this.hueRange, uRockSaturation: this.saturation, uPixelsPerUnit: this.pixelsPerUnit, uDrawDistance: this.drawDistance, uWorldScale: this.worldScale },
+        uniforms: { ...shared, uShapeSeed: { value: index + 1 }, uShapeBottom: { value: -0.5 }, uShapeHeight: { value: 1 }, uRockSink: { value: SINK_SHARE }, uRockTilt: { value: TILT_SHARE }, uHueTurn: this.hueTurn, uHueRange: this.hueRange, uRockSaturation: this.saturation, uPixelsPerUnit: this.pixelsPerUnit, uDrawDistance: this.drawDistance, uWorldScale: this.worldScale },
       });
       this.materials.push(material);
       const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), material, capacity);
@@ -242,10 +246,21 @@ export class RockScatter {
     this.frustum.setFromProjectionMatrix(this.viewMatrix);
     if (settings.seed !== this.shapeSeed) this.buildShapes(settings.seed);
     if (!settings.enabled) return;
-    this.worldScale.value = Math.max(ground.maxHeight / REFERENCE_HEIGHT, 1e-3);
+    this.worldScale.value = 1; // real sizes: never scaled by the terrain's height, which made sizes accidental (2026-11-18)
 
-    const densityKey = JSON.stringify([ground.chunkHeightMap.uuid, ground.chunkHeightMap.version, ground.lakeLevels.version, ground.seaLevel, ground.maxHeight, ground.chunkSize, ground.elevationMin, ground.elevationMax, settings.reach, settings.patchiness, settings.seed]);
-    const layoutKey = JSON.stringify([settings.boulders, settings.smallRocks, settings.shoreRocks, settings.size, settings.largestBoulder, settings.seed, ground.heightBase, this.worldScale.value]);
+    // Versions bumped only when what the density or the layout reads changes; no per-frame keys (the delta rule).
+    const densityInputs = [ground.chunkHeightMap.uuid, ground.chunkHeightMap.version, ground.lakeLevels.version, ground.seaLevel, ground.maxHeight, ground.chunkSize, ground.elevationMin, ground.elevationMax, settings.reach, settings.patchiness, settings.seed];
+    if (changed(this.densityInputs, densityInputs)) {
+      this.densityInputs = densityInputs;
+      this.densityVersion++;
+    }
+    const layoutInputs = [settings.boulders, settings.smallRocks, settings.shoreRocks, settings.size, settings.largestBoulder, settings.seed, ground.heightBase, this.worldScale.value];
+    if (changed(this.layoutInputs, layoutInputs)) {
+      this.layoutInputs = layoutInputs;
+      this.layoutVersion++;
+    }
+    const densityKey = this.densityVersion;
+    const layoutKey = this.layoutVersion;
     const shownKeys = new Set(patches.map((patch) => patch.key));
     for (const key of [...this.patches.keys()]) {
       if (!shownKeys.has(key)) {
@@ -258,7 +273,7 @@ export class RockScatter {
     for (const patch of patches) {
       let state = this.patches.get(patch.key);
       if (!state || state.bakeCount !== patch.bakeCount) {
-        state = { bakeCount: patch.bakeCount, densityKey: '', density: null, pending: false, lowestBand: Infinity, active: false, layoutKey: '', rocks: [], distance: 0 };
+        state = { bakeCount: patch.bakeCount, densityKey: -1, density: null, pending: false, lowestBand: Infinity, active: false, layoutKey: -1, rocks: [], job: null, distance: 0 };
         this.patches.set(patch.key, state);
         this.dirty = true;
       }
@@ -273,7 +288,8 @@ export class RockScatter {
         this.dirty = true;
         if (!active) {
           state.rocks = []; // freed; made again when it comes back into view
-          state.layoutKey = '';
+          state.job = null;
+          state.layoutKey = -1;
         }
       }
       if (!active) continue;
@@ -281,22 +297,30 @@ export class RockScatter {
         passes++;
         this.makeDensity(renderer, patch, ground, settings, state, densityKey);
       }
-      if (!state.density || state.densityKey !== densityKey || !patch.heights) continue;
+      if (!state.density || state.densityKey !== densityKey) continue;
       const lowestBand = this.lowestBand(state.distance, settings);
-      if ((state.layoutKey !== layoutKey || state.lowestBand !== lowestBand) && performance.now() - frameStart < GENERATE_MS_PER_FRAME) {
+      if ((state.layoutKey !== layoutKey || state.lowestBand !== lowestBand) && !state.job) {
         state.layoutKey = layoutKey;
         state.lowestBand = lowestBand;
-        state.rocks = this.generate(patch, ground, settings, state.density, lowestBand);
-        this.dirty = true;
+        state.job = this.generate(patch, ground, settings, state.density, lowestBand);
+      }
+      while (state.job && performance.now() - frameStart < GENERATE_MS_PER_FRAME) {
+        const step = state.job.next();
+        if (step.done) {
+          state.rocks = step.value;
+          state.job = null;
+          this.dirty = true;
+        }
       }
     }
     // Redrawn when rocks changed or the eye moved a share of its distance to the nearest ground.
     let nearest = Infinity;
     for (const state of this.patches.values()) if (state.active) nearest = Math.min(nearest, state.distance);
-    if (this.dirty || camera.position.distanceTo(this.lastFill) > Math.max(0.05 * nearest, 1e-4)) {
+    if (this.dirty || ground.drawnVersion !== this.drawnVersion || camera.position.distanceTo(this.lastFill) > Math.max(0.05 * nearest, REFILL_KM)) {
       this.dirty = false;
+      this.drawnVersion = ground.drawnVersion;
       this.lastFill.copy(camera.position);
-      this.fill(camera.position);
+      this.fill(camera.position, ground);
     }
   }
 
@@ -308,7 +332,7 @@ export class RockScatter {
     const dx = (u - 0.5) * ground.chunkSize - camera.position.x;
     const dz = (v - 0.5) * ground.chunkSize - camera.position.z;
     // Height above the patch's own ground there (its CPU heights; level with the eye until they arrive).
-    const groundY = patch.heights ? Math.max(0, patchRaw(patch, u, v) + ground.heightBase) * ground.maxHeight : camera.position.y;
+    const groundY = ground.drawnAt((u - 0.5) * ground.chunkSize, (v - 0.5) * ground.chunkSize) ?? camera.position.y;
     return Math.hypot(dx, dz, camera.position.y - groundY);
   }
 
@@ -318,7 +342,7 @@ export class RockScatter {
     return Math.max(0, Math.floor(Math.log2(Math.max(minMeters, 1e-6) / SMALL_SIZE[0])));
   }
 
-  private makeDensity(renderer: THREE.WebGLRenderer, patch: ShownChunkPatch, ground: RockGround, settings: PropSettings, state: PatchRocks, densityKey: string): void {
+  private makeDensity(renderer: THREE.WebGLRenderer, patch: ShownChunkPatch, ground: RockGround, settings: PropSettings, state: PatchRocks, densityKey: number): void {
     const u = this.densityMaterial.uniforms;
     u.uPatchHeightMap.value = patch.texture;
     u.uPatchSamples.value = patch.samples;
@@ -348,7 +372,7 @@ export class RockScatter {
       if (state.bakeCount !== bakeCount) return;
       state.density = density;
       state.densityKey = densityKey;
-      state.layoutKey = ''; // regenerate its rocks
+      state.layoutKey = -1; // regenerate its rocks
     });
   }
 
@@ -364,6 +388,7 @@ export class RockScatter {
       this.shapeBottoms[index] = mesh.geometry.boundingBox!.min.y;
       this.shapeHeights[index] = mesh.geometry.boundingBox!.max.y - mesh.geometry.boundingBox!.min.y;
       (mesh.material as THREE.ShaderMaterial).uniforms.uShapeBottom.value = this.shapeBottoms[index];
+      (mesh.material as THREE.ShaderMaterial).uniforms.uShapeHeight.value = this.shapeHeights[index];
       mesh.geometry.setAttribute('aRock', attribute);
       (mesh.material as THREE.ShaderMaterial).uniforms.uShapeSeed.value = (seed % 997) + index * 11 + 1;
     });
@@ -371,7 +396,8 @@ export class RockScatter {
 
   // Dithers the patch's density into rocks: per cell and size band, the expected count's whole part plus one more by
   // chance of the rest, from the cell's own seeded numbers.
-  private generate(patch: ShownChunkPatch, ground: RockGround, settings: PropSettings, density: Float32Array, nearBand: number): Rock[] {
+  // Yields after each row of cells, so a patch's rocks are placed over several frames, never in one.
+  private *generate(patch: ShownChunkPatch, ground: RockGround, settings: PropSettings, density: Float32Array, nearBand: number): Generator<void, Rock[]> {
     const rocks: Rock[] = [];
     const { minU, minV, maxU, maxV } = patch.fractions;
     const cellMeters = (patch.worldSize * 1000) / ROCK_PATCH_GRID;
@@ -440,11 +466,12 @@ export class RockScatter {
         });
         spawnBands(baseI + i, baseJ + j, 2, (talus * SMALL_PER_M2 * (1 - CLUSTER_SHARE) * settings.smallRocks + shore * SHORE_PER_M2 * settings.shoreRocks) * cellArea, SMALL_SIZE[0], SMALL_SIZE[1]);
       }
+      yield;
     }
     return rocks;
   }
 
-  // A rock at chunk uv (u, v) on the patch's own heights: sunk and leaning with the slope (Unreal's Z Offset and Align
+  // A rock at chunk uv (u, v), sunk and leaning with the slope in rock.vert.glsl (Unreal's Z Offset and Align
   // to Normal). Every number is drawn first, so a rock's look never depends on whether it is kept.
   private placeRock(random: () => number, patch: ShownChunkPatch, ground: RockGround, u: number, v: number, sizeMeters: number): Rock | null {
     const shape = Math.floor(random() * SHAPE_COUNT);
@@ -455,38 +482,30 @@ export class RockScatter {
     const brightness = random();
     const { minU, minV, maxU, maxV } = patch.fractions;
     if (u < minU || v < minV || u > maxU || v > maxV) return null;
-    const rawAt = (fu: number, fv: number) => patchRaw(patch, fu, fv);
-    const raw = rawAt(u, v);
-    // The slope over one texel of the bake, in world units.
-    const stepUv = (maxU - minU) / Math.max(patch.samples - 1, 1);
-    const stepWorld = stepUv * ground.chunkSize;
-    const dhdx = ((rawAt(u + stepUv, v) - rawAt(u - stepUv, v)) * ground.maxHeight) / (2 * stepWorld);
-    const dhdz = ((rawAt(u, v + stepUv) - rawAt(u, v - stepUv)) * ground.maxHeight) / (2 * stepWorld);
-    const drawn = ground.sampleGround((u - 0.5) * ground.chunkSize, (v - 0.5) * ground.chunkSize);
-    const normal = drawn ? drawn.normal.clone() : new THREE.Vector3(-dhdx, 1, -dhdz).normalize();
-    const up = new THREE.Vector3(0, 1, 0);
-    const lean = up.clone().lerp(normal, TILT_SHARE).normalize();
-    const leftover = lean.angleTo(normal);
+    // Upright on the coarse map; rock.vert.glsl sets it on the drawn ground and leans it with the slope there.
+    const groundY = ground.groundAt((u - 0.5) * ground.chunkSize, (v - 0.5) * ground.chunkSize);
+    if (groundY === null) return null;
+    const raw = groundY / Math.max(ground.maxHeight, 1e-9) - ground.heightBase;
     const sizeWorld = sizeMeters / 1000;
     const height = sizeWorld * squash;
-    const radius = 0.5 * sizeWorld * Math.max(stretch, 1);
-    // The center above the ground along the lean; the slope left after leaning sinks the low side more.
-    // From the shape's real base: its bottom at the ground, then sunk by a share of its real height.
-    const lift = -this.shapeBottoms[shape] * height - SINK_SHARE * this.shapeHeights[shape] * height - radius * Math.tan(leftover);
-    const groundPoint = new THREE.Vector3((u - 0.5) * ground.chunkSize, drawn ? drawn.height : Math.max(0, raw + ground.heightBase) * ground.maxHeight, (v - 0.5) * ground.chunkSize);
-    const rotation = new THREE.Quaternion().setFromUnitVectors(up, lean).multiply(new THREE.Quaternion().setFromAxisAngle(up, turn));
-    const matrix = new THREE.Matrix4().compose(groundPoint.addScaledVector(lean, lift), rotation, new THREE.Vector3(sizeWorld * stretch, height, sizeWorld));
+    const lift = -this.shapeBottoms[shape] * height - SINK_SHARE * this.shapeHeights[shape] * height;
+    const up = new THREE.Vector3(0, 1, 0);
+    const rotation = new THREE.Quaternion().setFromAxisAngle(up, turn);
+    const matrix = new THREE.Matrix4().compose(new THREE.Vector3((u - 0.5) * ground.chunkSize, groundY + lift, (v - 0.5) * ground.chunkSize), rotation, new THREE.Vector3(sizeWorld * stretch, height, sizeWorld));
     return { id: nextRockId++, shape, matrix, center: new THREE.Vector3().setFromMatrixPosition(matrix), size: sizeWorld * Math.max(stretch, squash, 1), hue, brightness, raw };
   }
 
   // The rocks that show from this eye: anything under MIN_PIXELS is not drawn, and the slots go to the biggest on
   // screen first.
-  private fill(eye: THREE.Vector3): void {
+  private fill(eye: THREE.Vector3, ground: RockGround): void {
     const shown: { rock: Rock; pixels: number }[] = [];
     for (const state of this.patches.values()) {
       if (!state.active) continue;
       for (const rock of state.rocks) {
-        const pixels = (rock.size * this.pixelsPerUnit.value) / Math.max(eye.distanceTo(rock.center), 1e-6);
+        // The shader sets each rock on the drawn ground, so its distance is measured there, not at its coarse height.
+        const drawn = ground.drawnAt(rock.center.x, rock.center.z);
+        this.drawnCenter.set(rock.center.x, drawn ?? rock.center.y, rock.center.z);
+        const pixels = (rock.size * this.pixelsPerUnit.value) / Math.max(eye.distanceTo(this.drawnCenter), 1e-6);
         if (pixels >= MIN_PIXELS) shown.push({ rock, pixels });
       }
     }

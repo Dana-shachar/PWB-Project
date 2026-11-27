@@ -1,0 +1,842 @@
+import * as THREE from 'three';
+import { AlienTree } from '../trees/alienTree';
+import { applyTreeGenes, isShrub, treeColors, type TreeGenes, type TreeSpecies } from '../trees/treeGenes';
+import { applyTreeLook, buildLeaves, chunkTreeMaterial, updateTreeLook, updateTreeWind, type TreeLighting } from '../trees/treeLook';
+import { seededRandom } from '../biome/plantTypes';
+import type { RockGround } from '../props/rockScatter';
+import { NEAR_METERS, plantStats, type Skips } from './plantStats';
+import { CELL_PIXELS, captureImpostor, impostorColor, impostorMesh, impostorSize, type Impostor } from './impostor';
+import { SHRUB_RANGES, TREE_RANGES, woodyVigor, zoneShare, type PlantLayerSettings, type VegetationSettings, type WoodyRanges } from './vegetationSettings';
+
+// Trees and shrubs on the land chunk, on fixed tree tiles (below), as
+// Horizon Zero Dawn places vegetation: a density per cell from the world's maps, dithered into plants, layer by layer.
+// - Density: Cordonnier 2017's viability (a hat per input, the worst wins) on the life grid's own inputs (temperature,
+//   moisture, sun), the one map that both places plants and tints the far ground; a cell's crowns never cover more
+//   than its area (self-thinning).
+// - Layers: trees first; shrubs keep clear of trunks (Horizon: a layer with another footprint reads the one before) and
+//   grow less in the trees' shade by their tolerance (Makowski et al. 2019).
+// - Drawing: each species as a few individuals drawn many times (instancing), lighter with distance (SpeedTree's LOD
+//   leaf reduction, fewer trunk segments), chosen by size on screen (Unity LODGroup). Only what changes is updated:
+//   placement runs a few milliseconds a frame, and a plant is rewritten only when it appears, leaves or changes level.
+
+// Tree tiles: fixed squares on the chunk, as Horizon Zero Dawn places vegetation on its own tiles apart from the ground's
+// detail and Ghost of Tsushima puts each blade on a tile grid: a tile's plants come from its own seed, so they stay put
+// whichever ground patch is drawn under them. TUNABLE
+const TILE_KM = 0.25;
+const TILE_CELLS = 8; // density cells per tile side
+const MAX_PLANTS = 20000; // placed at once, nearest tiles first. TUNABLE
+const GENERATE_MS_PER_FRAME = 3; // placement work per frame, as the ground patches' build budget. TUNABLE
+const INDIVIDUALS = 3; // built per species, so a wood isn't one tree repeated. TUNABLE
+// Detail levels by a triangle budget per plant, as engines budget LODs: the leaves first lose mesh resolution, then
+// parts (the rest grown by sqrt so the canopy's mass holds). Trunk segments around, the pixel height each starts at,
+// and whether it casts a sun shadow (only the close level, as engines limit shadow distance). TUNABLE
+const LODS = [
+  // Screen pixels (device) of the plant's larger side. Pictures only below CELL_PIXELS, so one is never stretched
+  // (the far-mesh level drew 5.6 of 6.5 million triangles, measured 2026-11-18, so it stays off).
+  { leafTriangles: 8000, segments: null, minPixels: 600, casts: true },
+  { leafTriangles: 1500, segments: [4, 3, 3, 3], minPixels: Math.round(CELL_PIXELS * 0.6), casts: false }, // levels 1 and 2 share the lighter trunk
+  { leafTriangles: 300, segments: [4, 3, 3, 3], minPixels: Infinity, casts: false }, // off: pictures are cheaper
+  { leafTriangles: 0, segments: null, minPixels: 0, casts: false, impostor: true }, // a picture of the plant (impostor.ts)
+];
+const LOD_FADE_BAND = 0.25; // a level dissolves into the next over this share past its threshold (lodFade.glsl). TUNABLE
+// Shrub heights, meters: drawn per plant from min to max, skewed short (the share raised to SHRUB_SKEW). TUNABLE
+const SHRUB_HEIGHT = { min: 0.6, max: 8, skew: 1.8 };
+const shrubHeight = (share: number) => SHRUB_HEIGHT.min * Math.pow(SHRUB_HEIGHT.max / SHRUB_HEIGHT.min, Math.pow(share, SHRUB_HEIGHT.skew));
+const SHRUB_MEAN_HEIGHT = Array.from({ length: 1000 }, (_, i) => shrubHeight((i + 0.5) / 1000)).reduce((sum, value) => sum + value, 0) / 1000;
+const LEAST_DETAIL = 0.3; // the lowest mesh resolution before parts are dropped instead
+const triangleCount = (geometry: THREE.BufferGeometry) => (geometry.index?.count ?? geometry.getAttribute('position').count) / 3;
+const MIN_PIXELS = 2; // smaller than this on screen is never drawn
+const RECHECK_METERS = 3; // levels are rechecked after the eye moves this far, not every frame. TUNABLE
+const FULL_COVER = 0.85; // crowns per area at full density: a closed canopy with gaps. Inferred, TUNABLE
+const MAX_SLOPE_COS = Math.cos(THREE.MathUtils.degToRad(45)); // steeper ground holds no trees; shrubs take cliffs. TUNABLE
+const SHRUB_SHADE_TOLERANCE = 0.4; // Makowski's s_tol for shrubs: their growth under a closed canopy. Inferred, TUNABLE
+const TRUNK_CLEAR_SHARE = 0.3; // shrubs keep this share of a tree's crown radius clear around its trunk. TUNABLE
+const SIZE_SPREAD = 0.25; // each plant's size, ± this share. TUNABLE
+const SINK_SHARE = 0.02; // sunk into the ground by this share of its height, so slopes show no gap. TUNABLE
+
+// Look and light are the chunk's (chunkTreeMaterial); this only fills the Tree view's lighting fields until then.
+const PLACEHOLDER_LIGHT: TreeLighting = { lightDirection: new THREE.Vector3(0, 1, 0), lightIntensity: 1, ambient: 0.3, diffuseWrap: 0.5, shadeStep: 0, shadeFeather: 0.1, shadeLift: 0, shadeChroma: 1, shadeHueTurn: 0 };
+
+// One detail level of one individual: its trunk and leaves drawn as copies, and which plants hold which copy.
+interface Level {
+  meshes: THREE.InstancedMesh[]; // trunk and leaves, or the impostor's one quad
+  members: Plant[];
+}
+
+interface Model {
+  trees: AlienTree[]; // the full tree, and a lighter-trunk one for far levels; kept for their uniforms (look, wind)
+  genes: TreeGenes;
+  crownRadius: number; // meters
+  height: number; // meters
+  extent: number; // meters, the larger of its height and width: what its size on screen is measured by
+  levels: Level[];
+  materials: THREE.ShaderMaterial[];
+  impostor: Impostor;
+}
+
+interface SpeciesModels {
+  shapeKey: string;
+  lookKey: string;
+  models: Model[];
+  shrub: boolean;
+  spread: number;
+  crownRadius: number; // the individuals' mean, meters
+  canopy: THREE.Color; // its canopy's middle color, for the far tint
+  genes: TreeGenes; // what its individuals are built from (buildNext)
+  landColor: string;
+}
+
+interface Plant {
+  species: string;
+  individual: number;
+  matrix: THREE.Matrix4;
+  center: THREE.Vector3;
+  height: number; // world units
+  extent: number; // world units
+  shrub: boolean;
+  level: Level | null; // where it is drawn now, null when hidden
+  index: number; // its copy's slot in that level
+  fadeLevel: Level | null; // the coarser level it dissolves into, drawn too while inside the fade band
+  fadeIndex: number;
+}
+
+interface TilePlants {
+  skips: Skips; // why spots in it got no plant
+  i: number; // the tile's place on the chunk's tile grid
+  j: number;
+  layoutKey: number;
+  plants: Plant[];
+  job: Iterator<void, Plant[] | null> | null; // placement in progress, a few cells per frame
+  distance: number; // km across the ground from the eye to the tile's center
+}
+
+// Cordonnier's hat: -1 outside survival, 1 in the ideal range, linear between (lifeStep.frag.glsl's hat).
+function hat(value: number, range: WoodyRanges['temperature']): number {
+  if (value < range.min || value > range.max) return -1;
+  if (value < range.idealMin) return (value - range.min) / Math.max(range.idealMin - range.min, 1e-4);
+  if (value > range.idealMax) return (range.max - value) / Math.max(range.max - range.idealMax, 1e-4);
+  return 1;
+}
+
+// A species' canopy as seen from afar: the middle of its inner and outer leaf colors.
+function canopyColor(genes: TreeGenes, landColor: string): THREE.Color {
+  const colors = treeColors(genes, landColor);
+  return colors.canopyInner.clone().lerp(colors.canopyOuter, 0.5);
+}
+
+// The keys that rebuild a species' models (its shape) or only update their uniforms (its look), as the Tree view's.
+function speciesKeys(genes: TreeGenes, landColor: string): { shapeKey: string; lookKey: string } {
+  const { hueTurn, leafOffset, trunkOffset, trunkTopOffset, tipTurn, hueRange, glow, fireflies: _fireflies, spread: _spread, ...shape } = genes;
+  return { shapeKey: JSON.stringify(shape), lookKey: JSON.stringify([hueTurn, leafOffset, trunkOffset, trunkTopOffset, tipTurn, hueRange, glow, landColor]) };
+}
+
+// Leaf parts that droop below the ground rest on it instead (limbs already climb back up, alienTree.ts).
+function restOnGround(geometry: THREE.BufferGeometry): void {
+  const positions = geometry.getAttribute('position');
+  for (let i = 0; i < positions.count; i++) if (positions.getY(i) < 0) positions.setY(i, 0);
+  positions.needsUpdate = true;
+  geometry.computeBoundingBox();
+}
+
+export class TreeScatter {
+  group = new THREE.Group();
+  private shared: Record<string, THREE.IUniform>;
+  private species = new Map<string, SpeciesModels>();
+  private tiles = new Map<string, TilePlants>();
+  private inputs: Float32Array | null = null;
+  private inputsSize = 0;
+  private inputsVersion = -1;
+  private coldest = 0; // the chunk's land temperatures, °C, for the woody plants' relative range
+  private warmest = 1;
+  private reading = false;
+  private frustum = new THREE.Frustum();
+  private viewMatrix = new THREE.Matrix4();
+  private pixelsPerUnit = 1000;
+  private lodPixels: THREE.IUniform = { value: 1000 }; // shared by every plant material: device pixels per world unit at 1
+  private changedPatches = false; // a patch's plants appeared or went: recheck now
+  private lastCheck = new THREE.Vector3(Infinity, 0, 0);
+  private drawnVersion = -1;
+  private drawnCenter = new THREE.Vector3();
+  private speciesVersion = 0;
+  private syncedList: TreeSpecies[] | null = null;
+  private skipReason: 'steep' | 'water' | 'zone' = 'steep';
+  private cappedTiles = 0;
+  private tilesAcrossNow = 1;
+  private syncedLand = '';
+  private layoutFor: { settings: VegetationSettings | null; inputs: number; species: number; heightBase: number; chunkSize: number } = { settings: null, inputs: -1, species: -1, heightBase: 0, chunkSize: 0 };
+  private layoutVersion = 0;
+  version = 0; // counts changes to the sun-casting copies, so the shadow map redraws only then
+
+  // shared: the chunk material's uniforms, so trees take its light, shade and haze.
+  constructor(shared: Record<string, THREE.IUniform>) {
+    this.shared = shared;
+  }
+
+  // The Plant density readout's numbers (vegetation/plantStats.ts), refreshed every half second.
+  private logStart = performance.now();
+  private logFrames = 0;
+  private logLastFrame = performance.now();
+  private logFrameMs = 0;
+  private logUpdateMs = 0;
+  private logNoGround = 0;
+  private logTimings(updateMs: number): void {
+    const now = performance.now();
+    const frame = now - this.logLastFrame;
+    this.logLastFrame = now;
+    this.logFrames++;
+    this.logFrameMs += frame;
+    this.logUpdateMs += updateMs;
+    if (now - this.logStart < 500) return;
+    const n = Math.max(this.logFrames, 1);
+    const stats = this.drawnStats;
+    const tiles = [...this.tiles.values()];
+    // Around the eye: tiles whose center is within NEAR_METERS.
+    const near = { trees: 0, shrubs: 0, skips: { steep: 0, water: 0, zone: 0, trunk: 0 } as Skips };
+    const tileMeters = (this.layoutFor.chunkSize * 1000) / this.tilesAcrossNow;
+    for (const tile of tiles) {
+      if (tile.distance * 1000 > NEAR_METERS + tileMeters / 2) continue;
+      for (const plant of tile.plants) {
+        if (plant.shrub) near.shrubs++;
+        else near.trees++;
+      }
+      for (const key of Object.keys(near.skips) as (keyof Skips)[]) near.skips[key] += tile.skips[key];
+    }
+    Object.assign(plantStats, {
+      frameMs: this.logFrameMs / n,
+      updateMs: this.logUpdateMs / n,
+      nearTrees: near.trees,
+      nearShrubs: near.shrubs,
+      nearSkips: near.skips,
+      placed: tiles.reduce((sum, tile) => sum + tile.plants.length, 0),
+      cap: MAX_PLANTS,
+      tilesInReach: tiles.length + this.cappedTiles,
+      tilesFilled: tiles.filter((tile) => !tile.job && tile.plants.length > 0).length,
+      tilesWaitingForGround: this.logNoGround,
+      tilesSkippedByCap: this.cappedTiles,
+      tilesEmpty: tiles.filter((tile) => !tile.job && tile.plants.length === 0).length,
+      drawn: stats.perLevel,
+      triangles: stats.triangles,
+      speciesReady: [...this.species.values()].filter((entry) => entry.models.length === INDIVIDUALS).length,
+      speciesTotal: this.species.size,
+    });
+    this.logNoGround = 0;
+    this.logStart = now;
+    this.logFrames = 0;
+    this.logFrameMs = 0;
+    this.logUpdateMs = 0;
+  }
+
+  update(...args: Parameters<TreeScatter['updateFrame']>): void {
+    const start = performance.now();
+    this.updateFrame(...args);
+    this.logTimings(performance.now() - start);
+  }
+
+  private updateFrame(
+    renderer: THREE.WebGLRenderer,
+    ground: RockGround,
+    camera: THREE.PerspectiveCamera,
+    viewHeightPixels: number,
+    settings: VegetationSettings,
+    speciesList: TreeSpecies[],
+    landColor: string,
+    life: { inputsVersion: number; readInputs: (renderer: THREE.WebGLRenderer) => Promise<Float32Array> },
+    lifeGridSize: number,
+    time: number,
+    wind: number,
+  ): void {
+    const anyOn = settings.trees.enabled || settings.shrubs.enabled;
+    this.group.visible = anyOn;
+    if (!anyOn) return;
+    // Device pixels, so a picture's resolution compares with what the screen actually shows (2 per CSS pixel on Retina).
+    this.pixelsPerUnit = (viewHeightPixels * renderer.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+    this.lodPixels.value = this.pixelsPerUnit;
+    this.viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.viewMatrix);
+
+    // The life grid's inputs, read back once per change (never per frame).
+    if (life.inputsVersion !== this.inputsVersion && !this.reading && life.inputsVersion > 0) {
+      this.reading = true;
+      const version = life.inputsVersion;
+      void life.readInputs(renderer).then((data) => {
+        this.reading = false;
+        this.inputs = data;
+        this.inputsSize = lifeGridSize;
+        this.inputsVersion = version;
+        let coldest = Infinity;
+        let warmest = -Infinity;
+        for (let index = 0; index < data.length; index += 4) {
+          if (data[index + 1] >= 1.5) continue; // under water
+          coldest = Math.min(coldest, data[index]);
+          warmest = Math.max(warmest, data[index]);
+        }
+        this.coldest = Number.isFinite(coldest) ? coldest : 0;
+        this.warmest = Number.isFinite(warmest) ? warmest : 1;
+        for (const tile of this.tiles.values()) tile.layoutKey = -1;
+      });
+    }
+    // Species are checked only when the list (a new array on any edit) or the land color changes.
+    if (speciesList !== this.syncedList || landColor !== this.syncedLand) {
+      this.syncedList = speciesList;
+      this.syncedLand = landColor;
+      this.syncSpecies(renderer, speciesList, landColor);
+    }
+    this.buildNext(renderer);
+    for (const entry of this.species.values()) for (const model of entry.models) for (const tree of model.trees) updateTreeWind(tree, time, wind);
+    if (!this.inputs) return;
+
+    // A new layout only when what placement reads changes (settings are a new object on any edit).
+    if (settings !== this.layoutFor.settings || this.inputsVersion !== this.layoutFor.inputs || this.speciesVersion !== this.layoutFor.species || ground.heightBase !== this.layoutFor.heightBase || ground.chunkSize !== this.layoutFor.chunkSize) {
+      this.layoutFor = { settings, inputs: this.inputsVersion, species: this.speciesVersion, heightBase: ground.heightBase, chunkSize: ground.chunkSize };
+      this.layoutVersion++;
+      for (const entry of this.species.values()) {
+        const reachKm = entry.shrub ? settings.shrubs.drawDistance : settings.trees.drawDistance;
+        for (const model of entry.models) for (const material of model.materials) if (material.uniforms.uDrawDistance) material.uniforms.uDrawDistance.value = reachKm;
+      }
+    }
+    const layoutKey = this.layoutVersion;
+    const reach = Math.max(settings.trees.enabled ? settings.trees.drawDistance : 0, settings.shrubs.enabled ? settings.shrubs.drawDistance : 0);
+    // The tiles within reach of the eye, across the ground; a tile leaves a little past it, so edges don't flicker.
+    const tilesAcross = Math.max(1, Math.round(ground.chunkSize / TILE_KM));
+    this.tilesAcrossNow = tilesAcross;
+    const tileKm = ground.chunkSize / tilesAcross;
+    const eyeI = (camera.position.x / ground.chunkSize + 0.5) * tilesAcross;
+    const eyeJ = (camera.position.z / ground.chunkSize + 0.5) * tilesAcross;
+    const span = Math.ceil(reach / tileKm) + 1;
+    const wanted = new Map<string, [number, number, number]>();
+    for (let j = Math.max(0, Math.floor(eyeJ) - span); j <= Math.min(tilesAcross - 1, Math.floor(eyeJ) + span); j++) {
+      for (let i = Math.max(0, Math.floor(eyeI) - span); i <= Math.min(tilesAcross - 1, Math.floor(eyeI) + span); i++) {
+        const distance = Math.hypot(i + 0.5 - eyeI, j + 0.5 - eyeJ) * tileKm;
+        const keep = this.tiles.has(`${i},${j}`) ? reach + tileKm : reach + tileKm * 0.5;
+        if (distance < keep) wanted.set(`${i},${j}`, [i, j, distance]);
+      }
+    }
+    for (const [key, tile] of this.tiles) {
+      if (wanted.has(key) && tile.layoutKey === layoutKey) continue;
+      this.hideAll(tile.plants);
+      this.tiles.delete(key);
+      this.changedPatches = true;
+    }
+    // New tiles are placed nearest first, in slices across frames, up to the plant cap.
+    let placed = 0;
+    for (const tile of this.tiles.values()) placed += tile.plants.length;
+    const frameStart = performance.now();
+    const pending = [...wanted].filter(([key]) => !this.tiles.has(key) || this.tiles.get(key)!.job).sort((a, b) => a[1][2] - b[1][2]);
+    this.cappedTiles = placed >= MAX_PLANTS ? pending.filter(([key]) => !this.tiles.has(key)).length : 0;
+    for (const [key, [i, j, distance]] of pending) {
+      if (performance.now() - frameStart >= GENERATE_MS_PER_FRAME || placed >= MAX_PLANTS) break;
+      let tile = this.tiles.get(key);
+      if (!tile) {
+        const skips: Skips = { steep: 0, water: 0, zone: 0, trunk: 0 };
+        tile = { skips, i, j, layoutKey, plants: [], job: this.generate(i, j, tilesAcross, ground, settings, skips), distance };
+        this.tiles.set(key, tile);
+      }
+      while (tile.job && performance.now() - frameStart < GENERATE_MS_PER_FRAME) {
+        const step = tile.job.next();
+        if (!step.done) continue;
+        tile.job = null;
+        if (step.value === null) {
+          this.tiles.delete(key); // its ground isn't drawn yet: tried again next frame
+          this.logNoGround++;
+        }
+        else {
+          tile.plants = step.value;
+          placed += step.value.length;
+          this.changedPatches = true;
+        }
+      }
+    }
+    for (const [key, tile] of this.tiles) tile.distance = wanted.get(key)?.[2] ?? Infinity;
+    // When the drawn ground changes under the plants (finer patches swapped in), each is set on it again; only plants
+    // whose height changed are rewritten.
+    // Levels are rechecked only when plants appeared or the eye moved a few meters; only changed plants are rewritten.
+    if (this.changedPatches || ground.drawnVersion !== this.drawnVersion || camera.position.distanceTo(this.lastCheck) > RECHECK_METERS / 1000) {
+      this.changedPatches = false;
+      this.drawnVersion = ground.drawnVersion;
+      this.lastCheck.copy(camera.position);
+      this.recheck(camera.position, settings, ground);
+    }
+  }
+
+  // Builds or rebuilds only the species whose shape changed; a look change only updates their uniforms.
+  private syncSpecies(renderer: THREE.WebGLRenderer, list: TreeSpecies[], landColor: string): void {
+    const ids = new Set(list.map((each) => each.id));
+    for (const [id, entry] of this.species) {
+      if (ids.has(id)) continue;
+      this.disposeSpecies(entry);
+      this.species.delete(id);
+      this.speciesVersion++;
+    }
+    for (const each of list) {
+      const { shapeKey, lookKey } = speciesKeys(each.genes, landColor);
+      let entry = this.species.get(each.id);
+      if (!entry || entry.shapeKey !== shapeKey) {
+        if (entry) this.disposeSpecies(entry);
+        entry = this.buildSpecies(renderer, each.genes, landColor, shapeKey, lookKey);
+        this.species.set(each.id, entry);
+        this.speciesVersion++;
+      } else if (entry.lookKey !== lookKey) {
+        entry.lookKey = lookKey;
+        entry.canopy = canopyColor(each.genes, landColor);
+        this.speciesVersion++; // the far tint takes the new color
+        for (const model of entry.models) for (const tree of model.trees) updateTreeLook(tree, { ...each.genes, seed: model.genes.seed }, landColor);
+      }
+      if (entry.spread !== (each.genes.spread ?? 0.3)) {
+        entry.spread = each.genes.spread ?? 0.3;
+        this.speciesVersion++;
+      }
+    }
+  }
+
+  // A species starts with no models; buildNext adds one individual per frame (each is two EZ-Tree builds, their
+  // detail levels and a picture), so ten species no longer freeze the page for 1.5 s at once.
+  private buildSpecies(_renderer: THREE.WebGLRenderer, genes: TreeGenes, landColor: string, shapeKey: string, lookKey: string): SpeciesModels {
+    return { shapeKey, lookKey, models: [], shrub: isShrub(genes.family), spread: genes.spread ?? 0.3, crownRadius: 1, canopy: canopyColor(genes, landColor), genes, landColor };
+  }
+
+  // Builds the next missing individual of the first unfinished species; a finished species joins placement.
+  private buildNext(renderer: THREE.WebGLRenderer): void {
+    const entry = [...this.species.values()].find((each) => each.models.length < INDIVIDUALS);
+    if (!entry) return;
+    entry.models.push(this.buildIndividual(renderer, entry.genes, entry.landColor, entry.models.length, entry.shrub));
+    if (entry.models.length < INDIVIDUALS) return;
+    // Shrubs are drawn at their own heights (place), so their crowns count at the mean height's scale.
+    const scaleOf = (model: Model) => (entry.shrub ? SHRUB_MEAN_HEIGHT / model.height : 1);
+    entry.crownRadius = entry.models.reduce((sum, model) => sum + model.crownRadius * scaleOf(model), 0) / entry.models.length;
+    this.speciesVersion++;
+    // The far tint takes the plants' own color as seen (the impostors' source), read back once without stalling.
+    void Promise.all(entry.models.map((model) => impostorColor(renderer, model.trees[0]))).then((colors) => {
+      if (![...this.species.values()].includes(entry)) return; // rebuilt or removed meanwhile
+      entry.canopy = colors.reduce((sum, color) => sum.add(color), new THREE.Color(0, 0, 0)).multiplyScalar(1 / colors.length);
+      this.speciesVersion++;
+    });
+  }
+
+  private buildIndividual(renderer: THREE.WebGLRenderer, genes: TreeGenes, landColor: string, k: number, shrub: boolean): Model {
+    const individual = { ...genes, seed: genes.seed + k * 7919 };
+    const build = (segments: number[] | null) => {
+      const tree = new AlienTree();
+      applyTreeGenes(tree, individual);
+      // Fewer segments around each branch: EZ-Tree draws no random numbers for them, so the shape is the same.
+      if (segments) segments.forEach((count, level) => ((tree.options.branch.segments as Record<number, number>)[level] = count));
+      tree.generate();
+      applyTreeLook(tree, individual, landColor, PLACEHOLDER_LIGHT);
+      restOnGround(tree.leavesMesh.geometry);
+      return tree;
+    };
+    const full = build(null);
+    const light = build(LODS[2].segments);
+    const materials: THREE.ShaderMaterial[] = [];
+    const chunkMaterials = (tree: AlienTree) => {
+      const trunk = chunkTreeMaterial(tree.branchesMesh.material as THREE.ShaderMaterial, this.shared);
+      const leaves = chunkTreeMaterial(tree.leavesMesh.material as THREE.ShaderMaterial, this.shared);
+      materials.push(trunk, leaves);
+      return { trunk, leaves };
+    };
+    const fullMaterials = chunkMaterials(full);
+    const lightMaterials = chunkMaterials(light);
+    const box = new THREE.Box3().setFromBufferAttribute(full.branchesMesh.geometry.getAttribute('position') as THREE.BufferAttribute);
+    if (full.leavesMesh.geometry.boundingBox) box.union(full.leavesMesh.geometry.boundingBox);
+    const size = box.getSize(new THREE.Vector3());
+    const fullTriangles = Math.max(triangleCount(full.leavesMesh.geometry), 1);
+    const impostor = captureImpostor(renderer, full);
+    const extent = impostorSize(box);
+    const height = Math.max(box.max.y, 0.3);
+    // Each drawn level's fade (lodFade.glsl): its own threshold, the finer drawn level's above it, the band.
+    const lodUniforms = (level: number): Record<string, THREE.IUniform> => {
+      const finer = LODS.slice(0, level).filter((lod) => Number.isFinite(lod.minPixels)).pop();
+      return { uLodBand: { value: new THREE.Vector3(LODS[level].minPixels, finer?.minPixels ?? 0, LOD_FADE_BAND) }, uPlantExtent: { value: extent }, uPlantHeight: { value: height }, uLodPixels: this.lodPixels, uSinkShare: { value: SINK_SHARE }, uSkipSteep: { value: shrub ? 0 : 1 }, uMaxSlopeCos: { value: MAX_SLOPE_COS } };
+    };
+    Object.assign(fullMaterials.trunk.uniforms, lodUniforms(0));
+    Object.assign(fullMaterials.leaves.uniforms, lodUniforms(0));
+    Object.assign(lightMaterials.trunk.uniforms, lodUniforms(1));
+    Object.assign(lightMaterials.leaves.uniforms, lodUniforms(1));
+    const levels: Level[] = LODS.map((lod, level) => {
+      if (lod.impostor) {
+        const mesh = impostorMesh(impostor, this.shared, lodUniforms(level), 64);
+        materials.push(mesh.material as THREE.ShaderMaterial);
+        this.group.add(mesh);
+        return { meshes: [mesh], members: [] };
+      }
+      // Resolution down to LEAST_DETAIL first, then every Nth part, to fit the level's budget.
+      const share = Math.min(1, lod.leafTriangles / fullTriangles);
+      const detail = Math.max(LEAST_DETAIL, Math.sqrt(share));
+      const keepEvery = Math.max(1, (detail * detail) / share);
+      const source = level === 0 ? full : light;
+      const mats = level === 0 ? fullMaterials : lightMaterials;
+      const leafGeometry = buildLeaves(source, individual, keepEvery, Math.sqrt(keepEvery), detail);
+      restOnGround(leafGeometry);
+      return { meshes: [this.instanced(source.branchesMesh.geometry, mats.trunk, lod.casts), this.instanced(leafGeometry, mats.leaves, lod.casts)], members: [] };
+    });
+    // The Timing readout's parts (scene/frameProfiler.ts).
+    levels.forEach((level, index) => level.meshes.forEach((mesh) => (mesh.userData.timingPart = LODS[index].impostor ? 'plant pictures' : isShrub(genes.family) ? 'shrubs (mesh)' : 'trees (mesh)')));
+    return { trees: [full, light], genes: individual, crownRadius: Math.max(size.x, size.z, 0.5) / 2, height, extent, levels, materials, impostor };
+  }
+
+  private instanced(geometry: THREE.BufferGeometry, material: THREE.ShaderMaterial, casts: boolean, capacity = 64): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+    mesh.count = 0;
+    mesh.frustumCulled = false; // copies spread over the chunk, past one model's bounds
+    mesh.castShadow = casts;
+    // Casts into the sun's shadow map with its own vertex shader, so the shadow sways with the wind.
+    if (casts) mesh.customDepthMaterial = new THREE.ShaderMaterial({ vertexShader: material.vertexShader, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', uniforms: material.uniforms, side: material.side, defines: material.defines });
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  // Room for one more copy: a full mesh is replaced by a bigger one with its copies carried over.
+  private grow(level: Level): void {
+    for (let part = 0; part < level.meshes.length; part++) {
+      const mesh = level.meshes[part];
+      if (level.members.length < mesh.instanceMatrix.count) continue;
+      const bigger = new THREE.InstancedMesh(mesh.geometry, mesh.material, mesh.instanceMatrix.count * 2);
+      (bigger.instanceMatrix.array as Float32Array).set(mesh.instanceMatrix.array as Float32Array);
+      bigger.count = mesh.count;
+      bigger.frustumCulled = false;
+      bigger.castShadow = mesh.castShadow;
+      bigger.customDepthMaterial = mesh.customDepthMaterial;
+      bigger.userData = mesh.userData;
+      this.group.remove(mesh);
+      mesh.dispose();
+      this.group.add(bigger);
+      level.meshes[part] = bigger;
+    }
+  }
+
+  // Draws a plant at its level and fade level (null hides), never both slots in one level.
+  private setLevel(plant: Plant, level: Level | null, fadeLevel: Level | null = null): void {
+    if (plant.level === level && plant.fadeLevel === fadeLevel) return;
+    if (plant.fadeLevel && (plant.fadeLevel === level || plant.fadeLevel !== fadeLevel)) this.setSlot(plant, 'fade', null);
+    this.setSlot(plant, 'main', level);
+    this.setSlot(plant, 'fade', fadeLevel);
+  }
+
+  // Puts one of a plant's two slots in a level, rewriting only its own copy and the one moved into its old slot.
+  private setSlot(plant: Plant, slot: 'main' | 'fade', level: Level | null): void {
+    const old = slot === 'main' ? plant.level : plant.fadeLevel;
+    if (old === level) return;
+    const index = slot === 'main' ? plant.index : plant.fadeIndex;
+    if (old) {
+      const last = old.members.pop()!;
+      if (last !== plant) {
+        old.members[index] = last;
+        if (last.level === old) last.index = index;
+        else last.fadeIndex = index;
+        for (const mesh of old.meshes) {
+          mesh.setMatrixAt(index, last.matrix);
+          mesh.instanceMatrix.addUpdateRange(index * 16, 16);
+        }
+      }
+      for (const mesh of old.meshes) {
+        mesh.count = old.members.length;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+      if (old.meshes[0].castShadow) this.version++;
+    }
+    if (slot === 'main') plant.level = level;
+    else plant.fadeLevel = level;
+    if (!level) return;
+    this.grow(level);
+    const newIndex = level.members.length;
+    if (slot === 'main') plant.index = newIndex;
+    else plant.fadeIndex = newIndex;
+    level.members.push(plant);
+    for (const mesh of level.meshes) {
+      mesh.setMatrixAt(newIndex, plant.matrix);
+      mesh.instanceMatrix.addUpdateRange(newIndex * 16, 16);
+      mesh.count = level.members.length;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    if (level.meshes[0].castShadow) this.version++;
+  }
+
+  private hideAll(plants: Plant[]): void {
+    for (const plant of plants) this.setLevel(plant, null);
+  }
+
+  // Each plant's level from its size on screen; a plant whose level stays the same is left untouched.
+  private recheck(eye: THREE.Vector3, settings: VegetationSettings, ground: RockGround): void {
+    for (const tile of this.tiles.values()) {
+      for (const plant of tile.plants) {
+        const model = this.species.get(plant.species)?.models[plant.individual];
+        if (!model) {
+          this.setLevel(plant, null);
+          continue;
+        }
+        // The shader sets each plant on the drawn ground, so its distance is measured there, not at its coarse height.
+        const drawn = ground.drawnAt(plant.center.x, plant.center.z);
+        this.drawnCenter.set(plant.center.x, drawn === null ? plant.center.y : drawn + plant.height / 2, plant.center.z);
+        const distance = Math.max(eye.distanceTo(this.drawnCenter), 1e-6);
+        const reach = plant.shrub ? settings.shrubs.drawDistance : settings.trees.drawDistance;
+        const pixels = (plant.extent * this.pixelsPerUnit) / distance; // as lodFade's vLodPixels
+        const index = distance > reach || pixels < MIN_PIXELS ? -1 : LODS.findIndex((lod) => pixels >= lod.minPixels);
+        // Inside the band past its threshold, the next drawn coarser level dissolves in under it.
+        const coarser = index < 0 ? -1 : LODS.findIndex((lod, i) => i > index && lod.minPixels < LODS[index].minPixels);
+        const fading = coarser >= 0 && pixels < LODS[index].minPixels * (1 + LOD_FADE_BAND);
+        this.setLevel(plant, index < 0 ? null : model.levels[index], fading ? model.levels[coarser] : null);
+      }
+    }
+  }
+
+  private disposeSpecies(entry: SpeciesModels): void {
+    for (const model of entry.models) {
+      for (const level of model.levels) {
+        for (const plant of level.members) {
+          if (plant.level === level) plant.level = null;
+          if (plant.fadeLevel === level) plant.fadeLevel = null;
+        }
+        for (const mesh of level.meshes) {
+          this.group.remove(mesh);
+          mesh.dispose();
+          (mesh.customDepthMaterial as THREE.Material | undefined)?.dispose();
+        }
+        if (level.meshes.length > 1) level.meshes[1].geometry.dispose(); // the level's own leaves
+      }
+      model.materials.forEach((material) => material.dispose());
+      model.impostor.target.dispose();
+      model.impostor.normals.dispose();
+      for (const tree of model.trees) {
+        tree.branchesMesh.geometry.dispose();
+        tree.leavesMesh.geometry.dispose();
+        (tree.branchesMesh.material as THREE.Material).dispose();
+        (tree.leavesMesh.material as THREE.Material).dispose();
+      }
+    }
+    this.version++;
+  }
+
+  // The life grid's inputs at chunk uv (u, v), nearest cell: temperature, moisture, sun.
+  private inputsAt(u: number, v: number): [number, number, number] {
+    const size = this.inputsSize;
+    const col = Math.min(size - 1, Math.max(0, Math.floor(u * size)));
+    const row = Math.min(size - 1, Math.max(0, Math.floor(v * size)));
+    const index = (row * size + col) * 4;
+    const data = this.inputs!;
+    return [data[index], data[index + 1], data[index + 2]];
+  }
+
+  // Dithers each layer's density into plants: per cell and species, the expected count's whole part plus one more by
+  // chance of the rest, from the cell's own seeded numbers; trees first, then shrubs around them. Yields after each row
+  // of cells, so a tile's placement spreads over frames.
+  // Null when the drawn ground doesn't reach the tile yet, so it's tried again later.
+  private *generate(tileI: number, tileJ: number, tilesAcross: number, ground: RockGround, settings: VegetationSettings, skips: Skips): Generator<void, Plant[] | null> {
+    const plants: Plant[] = [];
+    const minU = tileI / tilesAcross;
+    const minV = tileJ / tilesAcross;
+    const maxU = (tileI + 1) / tilesAcross;
+    const maxV = (tileJ + 1) / tilesAcross;
+    if (ground.groundAt((minU + 0.5 / tilesAcross - 0.5) * ground.chunkSize, (minV + 0.5 / tilesAcross - 0.5) * ground.chunkSize) === null) return null;
+    const PATCH_GRID = TILE_CELLS;
+    const chunkMeters = ground.chunkSize * 1000;
+    const cellMeters = ((maxU - minU) * chunkMeters) / PATCH_GRID;
+    const cellArea = cellMeters * cellMeters;
+    const baseI = tileI * TILE_CELLS; // the cell's index on the whole chunk, so each cell keeps its own seed
+    const baseJ = tileJ * TILE_CELLS;
+    const finished = [...this.species.entries()].filter(([, entry]) => entry.models.length === INDIVIDUALS);
+    const trees = finished.filter(([, entry]) => !entry.shrub);
+    const shrubs = finished.filter(([, entry]) => entry.shrub);
+    const treeCover = new Float32Array(PATCH_GRID * PATCH_GRID);
+    // Trunks by cell, so a shrub checks only the trunks in its own and neighboring cells.
+    const trunks = new Map<number, { u: number; v: number; clear: number }[]>();
+    const cellOf = (i: number, j: number) => j * PATCH_GRID + i;
+
+    const viability = (u: number, v: number, ranges: WoodyRanges) => {
+      const [temperature, moisture, sun] = this.inputsAt(u, v);
+      const span = this.warmest - this.coldest;
+      const warmth = span > 0.01 ? (temperature - this.coldest) / span : 1; // a chunk of one temperature counts as warm
+      return woodyVigor(Math.min(hat(warmth, ranges.temperature), hat(moisture, ranges.moisture), hat(sun, ranges.sun)));
+    };
+    const blockedByTrunk = (i: number, j: number, u: number, v: number) => {
+      for (let dj = -1; dj <= 1; dj++) {
+        for (let di = -1; di <= 1; di++) {
+          for (const trunk of trunks.get(cellOf(i + di, j + dj)) ?? []) {
+            if (Math.hypot((trunk.u - u) * chunkMeters, (trunk.v - v) * chunkMeters) < trunk.clear) return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    const layers: [[string, SpeciesModels][], PlantLayerSettings, WoodyRanges, boolean][] = [
+      [trees, settings.trees, TREE_RANGES, false],
+      [shrubs, settings.shrubs, SHRUB_RANGES, true],
+    ];
+    for (const [list, layerSettings, ranges, shrub] of layers) {
+      if (!layerSettings.enabled || list.length === 0) continue;
+      const vigorAt = (i: number, j: number) => {
+        const cellU = minU + ((i + 0.5) / PATCH_GRID) * (maxU - minU);
+        const cellV = minV + ((j + 0.5) / PATCH_GRID) * (maxV - minV);
+        const vigor = viability(cellU, cellV, ranges) * layerSettings.density;
+        return shrub ? vigor * THREE.MathUtils.lerp(SHRUB_SHADE_TOLERANCE, 1, 1 - treeCover[cellOf(i, j)]) : vigor;
+      };
+      for (let j = 0; j < PATCH_GRID; j++) {
+        for (let i = 0; i < PATCH_GRID; i++) {
+          const vigor = vigorAt(i, j);
+          if (vigor <= 0) continue; // only a Density of 0
+          list.forEach(([id, entry], s) => {
+            // One density map places every layer (Horizon Zero Dawn); the layer's species share each cell's cover, so
+            // crowns never cover more than the cell (self-thinning). Species' own areas come from the life grid next.
+            const share = 1 / list.length;
+            const perArea = FULL_COVER / (Math.PI * entry.crownRadius * entry.crownRadius);
+            const expected = vigor * share * perArea * cellArea;
+            if (!shrub) treeCover[cellOf(i, j)] = Math.min(1, treeCover[cellOf(i, j)] + vigor * share * FULL_COVER);
+            const random = seededRandom((((baseI + i) * 73856093) ^ ((baseJ + j) * 19349663) ^ (s * 2654435761) ^ (shrub ? 977 : 13)) >>> 0);
+            const count = Math.floor(expected) + (random() < expected % 1 ? 1 : 0);
+            for (let k = 0; k < count; k++) {
+              const u = minU + ((i + random()) / PATCH_GRID) * (maxU - minU);
+              const v = minV + ((j + random()) / PATCH_GRID) * (maxV - minV);
+              const plant = this.place(random, ground, settings, id, entry, u, v, shrub);
+              if (!plant) {
+                skips[this.skipReason]++;
+                continue;
+              }
+              if (shrub) {
+                if (blockedByTrunk(i, j, u, v)) {
+                  skips.trunk++;
+                  continue;
+                }
+              } else {
+                const list = trunks.get(cellOf(i, j)) ?? [];
+                list.push({ u, v, clear: TRUNK_CLEAR_SHARE * entry.crownRadius });
+                trunks.set(cellOf(i, j), list);
+              }
+              plants.push(plant);
+            }
+          });
+        }
+        yield;
+      }
+    }
+    return plants;
+  }
+
+  // A plant at chunk uv (u, v), upright on the drawn ground. Every number is drawn first, so a plant's look never
+  // depends on whether it is kept.
+  private place(random: () => number, ground: RockGround, settings: VegetationSettings, id: string, entry: SpeciesModels, u: number, v: number, shrub: boolean): Plant | null {
+    const individual = Math.floor(random() * entry.models.length);
+    const turn = random() * Math.PI * 2;
+    const sizeRoll = random();
+    const keepRoll = random();
+    // The coarse map here; the shader sets each plant on the drawn ground and drops it there under water or, for a
+    // tree, on ground steeper than MAX_SLOPE_COS (shaders/terrain/groundCapture.glsl).
+    const groundHeight = ground.groundAt((u - 0.5) * ground.chunkSize, (v - 0.5) * ground.chunkSize);
+    this.skipReason = 'water';
+    if (groundHeight === null || groundHeight < Math.max(0, ground.seaLevel + ground.heightBase) * ground.maxHeight) return null; // under the sea
+    // Thinned toward peaks and at shores, relative to the chunk's own heights (vegetationSettings.ts zoneShare).
+    const raw = groundHeight / Math.max(ground.maxHeight, 1e-9) - ground.heightBase;
+    const relief = Math.max(ground.elevationMax - ground.elevationMin, 1e-6);
+    const aboveWater = (raw - this.waterLevelAt(u, v, ground)) / relief;
+    if (aboveWater < 0) return null; // under a lake
+    this.skipReason = 'zone';
+    if (keepRoll >= zoneShare((raw - ground.elevationMin) / relief, aboveWater, settings)) return null;
+    const model = entry.models[individual];
+    // Trees vary ± SIZE_SPREAD; shrubs take their own height, mostly short with some tall.
+    const sizeShare = shrub ? shrubHeight(sizeRoll) / model.height : 1 + (sizeRoll * 2 - 1) * SIZE_SPREAD;
+    const scaleWorld = sizeShare / 1000; // model units are meters, world units kilometers
+    const height = model.height * scaleWorld;
+    const groundY = groundHeight;
+    const position = new THREE.Vector3((u - 0.5) * ground.chunkSize, groundY - SINK_SHARE * height, (v - 0.5) * ground.chunkSize);
+    const matrix = new THREE.Matrix4().compose(position, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn), new THREE.Vector3(scaleWorld, scaleWorld, scaleWorld));
+    return { species: id, individual, matrix, center: position.clone().setY(position.y + height / 2), height, extent: model.extent * scaleWorld, shrub, level: null, index: -1, fadeLevel: null, fadeIndex: -1 };
+  }
+
+  // The nearest water's level (raw) at chunk uv, as chunk.vert.glsl's lake cells: the cell's own lake, else a
+  // neighboring one's (a shore), and the sea where the cell joins it (lifeInputs.frag.glsl's waterLevel).
+  private waterLevelAt(u: number, v: number, ground: RockGround): number {
+    const image = (ground.lakeLevels as THREE.DataTexture).image as { data?: Float32Array; width: number } | undefined;
+    const data = image?.data;
+    const cells = image?.width ?? 0;
+    if (!data || cells < 2) return ground.seaLevel;
+    const cellX = Math.floor(u * (cells - 1) + 0.5);
+    const cellY = Math.floor(v * (cells - 1) + 0.5);
+    const at = (cx: number, cy: number) => (Math.min(cells - 1, Math.max(0, cy)) * cells + Math.min(cells - 1, Math.max(0, cx))) * 4;
+    const own = at(cellX, cellY);
+    let lake = data[own];
+    if (lake <= -999) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) lake = Math.max(lake, data[at(cellX + dx, cellY + dy)]);
+    return Math.max(data[own + 2] <= ground.seaLevel ? ground.seaLevel : -1e9, lake);
+  }
+
+  // How many plants are drawn per level, and their triangles, for checking.
+  get drawnStats(): { plants: number; triangles: number; perLevel: number[] } {
+    let triangles = 0;
+    const perLevel = LODS.map(() => 0);
+    for (const entry of this.species.values()) {
+      for (const model of entry.models) {
+        model.levels.forEach(({ meshes }, level) => {
+          perLevel[level] += meshes[0].count;
+          for (const mesh of meshes) triangles += mesh.count * ((mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position').count) / 3);
+        });
+      }
+    }
+    return { plants: perLevel.reduce((sum, count) => sum + count, 0), triangles: Math.round(triangles), perLevel };
+  }
+
+  // Where trees and shrubs grow over the whole chunk (the same viability, Density and shade rule as placement), as two
+  // maps: the Debug view's Plant density (R trees, G shrubs) and the far tint (RGB the canopy color of what grows there,
+  // A how much it covers), the ground's color past the draw distance, as engines show far forests. Rebuilt only when
+  // its inputs change.
+  private density: { settings: VegetationSettings; version: number; texture: THREE.DataTexture; canopy: THREE.DataTexture } | null = null;
+  // Bumped by a new read of the life grid's inputs or a species change: what the maps are built from.
+  get mapVersion(): number {
+    return this.inputsVersion * 100000 + this.speciesVersion;
+  }
+  canopyMap(settings: VegetationSettings): THREE.DataTexture | null {
+    this.densityMap(settings);
+    return this.density?.canopy ?? null;
+  }
+  densityMap(settings: VegetationSettings): THREE.DataTexture | null {
+    if (!this.inputs) return null;
+    if (this.density && this.density.settings === settings && this.density.version === this.mapVersion) return this.density.texture;
+    const size = 128;
+    const data = new Uint8Array(size * size * 4);
+    const canopyData = new Uint8Array(size * size * 4);
+    const mean = (shrub: boolean) => {
+      const list = [...this.species.values()].filter((entry) => entry.shrub === shrub);
+      const color = new THREE.Color(0, 0, 0);
+      for (const entry of list) color.add(entry.canopy);
+      return list.length ? color.multiplyScalar(1 / list.length) : color;
+    };
+    const treeColor = mean(false);
+    const shrubColor = mean(true);
+    const mixed = new THREE.Color();
+    const span = this.warmest - this.coldest;
+    for (let row = 0; row < size; row++) {
+      for (let col = 0; col < size; col++) {
+        const [temperature, moisture, sun] = this.inputsAt((col + 0.5) / size, (row + 0.5) / size);
+        const warmth = span > 0.01 ? (temperature - this.coldest) / span : 1;
+        const fit = (ranges: WoodyRanges) => woodyVigor(Math.min(hat(warmth, ranges.temperature), hat(moisture, ranges.moisture), hat(sun, ranges.sun)));
+        const trees = settings.trees.enabled ? fit(TREE_RANGES) * settings.trees.density : 0;
+        const shrubs = settings.shrubs.enabled ? fit(SHRUB_RANGES) * settings.shrubs.density * THREE.MathUtils.lerp(SHRUB_SHADE_TOLERANCE, 1, 1 - trees * FULL_COVER) : 0;
+        const index = (row * size + col) * 4;
+        data[index] = Math.round(trees * 255);
+        data[index + 1] = Math.round(shrubs * 255);
+        data[index + 3] = 255;
+        const shrubShare = shrubs / Math.max(trees + shrubs, 1e-6);
+        mixed.copy(treeColor).lerp(shrubColor, shrubShare);
+        canopyData[index] = Math.round(mixed.r * 255);
+        canopyData[index + 1] = Math.round(mixed.g * 255);
+        canopyData[index + 2] = Math.round(mixed.b * 255);
+        canopyData[index + 3] = Math.round(Math.min(1, trees * FULL_COVER + shrubs * 0.5) * 255);
+      }
+    }
+    this.density?.texture.dispose();
+    this.density?.canopy.dispose();
+    const made = (pixels: Uint8Array) => {
+      const map = new THREE.DataTexture(pixels, size, size);
+      map.magFilter = THREE.LinearFilter;
+      map.minFilter = THREE.LinearFilter;
+      map.needsUpdate = true;
+      return map;
+    };
+    const texture = made(data);
+    this.density = { settings, version: this.mapVersion, texture, canopy: made(canopyData) };
+    return texture;
+  }
+
+  dispose(): void {
+    this.density?.texture.dispose();
+    this.density?.canopy.dispose();
+    for (const entry of this.species.values()) this.disposeSpecies(entry);
+    this.species.clear();
+  }
+}

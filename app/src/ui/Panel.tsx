@@ -1,4 +1,5 @@
 import type { LifeProgress } from '../voxel/landChunk';
+import { DRAW_DISTANCE_RANGE } from '../vegetation/vegetationSettings';
 import { LIQUIDS, liquidNamed, rainfallMax, referenceTemperature } from '../rivers/riverClimate';
 import { useState, type ReactNode } from 'react';
 import { Slider, Toggle, Select, Accordion, EditableText, IconButton, ColorPicker, HueSlider, DualHueSlider, SectionTitle, Dial, LinkMenu, ProgressBar } from './UIElements';
@@ -1159,6 +1160,25 @@ export function Panel({
           >
             <Slider label="Years" value={biome.years} onChange={(years) => onBiomeChange({ years })} min={1} max={1000000} scale="log" step={1} precision={0} description="How long life has grown on the square. A long span settles toward where life can last." />
             <Slider label="Growth rate" value={biome.growthRate} onChange={(growthRate) => onBiomeChange({ growthRate })} min={0.001} max={1} scale="log" step={0.001} precision={3} description="How fast life spreads into free ground where it thrives, per year." />
+            {/* Trees and shrubs on the chunk (vegetation/treeScatter.ts): where they grow comes from the life grid. */}
+            <Accordion title="Vegetation" nested description="Trees and shrubs on the land chunk, where light, water and temperature let them grow.">
+              <Slider label="Tree line" value={biome.vegetation.treeLine} onChange={(treeLine) => onBiomeChange({ vegetation: { ...biome.vegetation, treeLine } })} min={0.3} max={1} step={0.01} precision={2} description="Where plants start thinning toward the peaks, as a share of this chunk's own height range. Above it they fade out gradually." />
+              <Slider label="Shore gap" value={biome.vegetation.shoreGap} onChange={(shoreGap) => onBiomeChange({ vegetation: { ...biome.vegetation, shoreGap } })} min={0} max={0.05} step={0.001} precision={3} description="How high above the water plants reach full density, as a share of this chunk's relief. Below it they thin toward the shore." />
+              <div className="panel-section-divider" />
+              {(['trees', 'shrubs'] as const).map((key, index) => {
+                const layer = biome.vegetation[key];
+                const setLayer = (changes: Partial<typeof layer>) => onBiomeChange({ vegetation: { ...biome.vegetation, [key]: { ...layer, ...changes } } });
+                const name = key === 'trees' ? 'Trees' : 'Shrubs';
+                return (
+                  <div key={key}>
+                    {index > 0 && <div className="panel-section-divider" />}
+                    <SectionTitle title={name} headerSwitch={{ value: layer.enabled, onChange: (enabled) => setLayer({ enabled }), label: `${name} on or off` }} />
+                    <Slider label="Density" value={layer.density} onChange={(density) => setLayer({ density })} min={0} max={1} step={0.01} precision={2} disabled={!layer.enabled} description={`How much of the ground ${key} cover where they thrive. 1 is a closed canopy.`} />
+                    <Slider label="Draw distance" value={layer.drawDistance} onChange={(drawDistance) => setLayer({ drawDistance })} min={DRAW_DISTANCE_RANGE[0]} max={DRAW_DISTANCE_RANGE[1]} scale="log" step={0.01} precision={2} unit="km" disabled={!layer.enabled} description={`How far from the camera ${key} are drawn. Shorter is faster; haze hides far ones anyway.`} />
+                  </div>
+                );
+              })}
+            </Accordion>
             {lifeProgress !== null && (
               <div className="panel-progress">
                 <ProgressBar label="Growing life" share={lifeProgress.share} secondsLeft={lifeProgress.secondsLeft} />

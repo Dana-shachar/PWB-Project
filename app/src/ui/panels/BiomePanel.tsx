@@ -301,6 +301,8 @@ function SpeciesSection({ kind, biome, onBiomeChange, land }: { kind: keyof type
           {gene('twigs', 'Twigs', 1, 'Branches on each limb. 0 keeps bare limbs.')}
         </>
       )}
+      {partTitle('Placement')}
+      <Slider label="Spread" value={genes.spread ?? 0.3} onChange={(spread) => onChange({ spread })} min={0} max={1} step={0.01} precision={2} description="How far its seeds travel: 0 grows dense woods with clearings, 1 lone plants far apart. Seen on the chunk." />
       </Accordion>
       <Accordion title="Leaves" nested trailing={groupLock('leaves')} description="Which 3D parts the leaves are, and their size and pose.">
       <Select label="Leaf part" value={genes.leafPart} onChange={(leafPart) => onChange({ leafPart: leafPart as LeafPart })} options={LEAF_PART_OPTIONS} description="What each leaf is: a twisting tendril, a fiddlehead curl, a creased blade, a fan of fingers, a cupped pad, a trumpet cup, or a club on a stalk. Each one varies in size, bend and twist." />

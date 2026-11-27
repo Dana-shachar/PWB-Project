@@ -149,6 +149,12 @@ export class LifeGrid {
   }
 
   // The inputs, baked once per change: temperature, moisture, sunlight, hollowness (lifeInputs.frag.glsl).
+  // Counts new inputs, so the tree scatter (vegetation/treeScatter.ts) reads them back only when they change.
+  inputsVersion = 0;
+  readInputs(renderer: THREE.WebGLRenderer): Promise<Float32Array> {
+    return readRenderTargetAsync(renderer, this.inputsTarget);
+  }
+
   get inputs(): THREE.Texture {
     return this.inputsTarget.texture;
   }
@@ -185,6 +191,7 @@ export class LifeGrid {
     (u.uSunDirection.value as THREE.Vector3).copy(inputs.sunDirection);
     u.uShadowsEnabled.value = inputs.shadowsEnabled ? 1 : 0;
     this.render(renderer, this.inputsMaterial, this.inputsTarget);
+    this.inputsVersion++;
     // Jump flooding: seed the water cells, then passes at 256, 128, ... 1 cells, then the distance.
     const shore = this.shoreMaterial.uniforms;
     shore.uSource.value = this.inputsTarget.texture;

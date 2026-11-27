@@ -4,6 +4,9 @@ import terrainGlsl from '../shaders/terrain/terrain.glsl?raw';
 import landLayersGlsl from '../shaders/terrain/landLayers.glsl?raw';
 import treeVertexGlsl from '../shaders/trees/tree.vert.glsl?raw';
 import treeFragmentBody from '../shaders/trees/tree.frag.glsl?raw';
+import lodFadeGlsl from '../shaders/trees/lodFade.glsl?raw';
+import groundCaptureGlsl from '../shaders/terrain/groundCapture.glsl?raw';
+import hazeGlsl from '../shaders/atmosphere/haze.glsl?raw';
 import type { AlienTree } from './alienTree';
 import { buildLeafPart, PartBuilder, seededRandom, type LeafPart } from './leafParts';
 import { growth, individualTurn, treeColors, type TreeGenes } from './treeGenes';
@@ -78,11 +81,13 @@ function partFor(seed: number, genes: TreeGenes): LeafPart {
   return random() < genes.partMix ? extras[Math.floor(random() * extras.length)] : genes.leafPart;
 }
 
-// Our leaf parts at every recorded spot, merged into one geometry.
-function buildLeaves(tree: AlienTree, genes: TreeGenes): THREE.BufferGeometry {
+// Our leaf parts at every recorded spot, merged into one geometry. A far detail level keeps every `keepEvery`th spot and
+// grows those by `sizeScale`, so the canopy keeps its mass with fewer parts (SpeedTree's leaf reduction per LOD).
+export function buildLeaves(tree: AlienTree, genes: TreeGenes, keepEvery = 1, sizeScale = 1, detail = 1): THREE.BufferGeometry {
   const builder = new PartBuilder();
+  builder.detail = detail;
   const spots = tree.leafSpots;
-  const stride = Math.max(1, spots.length / MAX_LEAF_PARTS);
+  const stride = Math.max(keepEvery, spots.length / MAX_LEAF_PARTS);
   const transform = new THREE.Matrix4();
   for (let index = 0; index < spots.length; index += stride) {
     const spot = spots[Math.floor(index)];
@@ -90,7 +95,7 @@ function buildLeaves(tree: AlienTree, genes: TreeGenes): THREE.BufferGeometry {
     transform.compose(spot.origin, spot.orientation, new THREE.Vector3(1, 1, 1));
     builder.begin(transform, 1 + (random() - 0.5) * 2 * SHADE_JITTER, random());
     const up = WORLD_UP.clone().applyQuaternion(spot.orientation.clone().invert());
-    buildLeafPart(builder, partFor(spot.seed, genes), spot.size, random, genes.leafAngle, genes.droop, spot.branchRadius, up);
+    buildLeafPart(builder, partFor(spot.seed, genes), spot.size * sizeScale, random, genes.leafAngle, genes.droop, spot.branchRadius, up);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(builder.positions, 3));
@@ -134,6 +139,7 @@ function treeMaterial(isLeaf: boolean, colorA: THREE.Color, colorB: THREE.Color,
       uTrunkColorB: { value: new THREE.Color() },
       uTipColorB: { value: tipB },
       uTreeSize: { value: 1 },
+      uCaptureMode: { value: 0 },
       uGlow: { value: 0 },
       uBloomPass: { value: 0 },
       uTime: { value: 0 },
@@ -165,6 +171,22 @@ function treeMaterial(isLeaf: boolean, colorA: THREE.Color, colorB: THREE.Color,
       uShadeChroma: { value: lighting.shadeChroma },
       uShadeHueTurn: { value: lighting.shadeHueTurn / 360 },
     },
+  });
+}
+
+// The chunk's own light, shade and haze uniforms, shared by reference so chunk trees light as the ground does.
+const CHUNK_SHARED = ['uLightDirection', 'uLightIntensity', 'uDiffuseWrap', 'uAmbient', 'uFillColor', 'uShadeStep', 'uShadeFeather', 'uShadeLift', 'uShadeChroma', 'uShadeHueTurn', 'uCameraPosition', 'uHazeColor', 'uHazeSkyColor', 'uHazeDensity', 'uHazeStart', 'uHazeFloor', 'uHazeScaleHeight', 'uHazeLayers', 'uGroundNear', 'uGroundNearWindow', 'uGroundFar', 'uGroundFarWindow'];
+
+// A built tree's material for the chunk (vegetation/treeScatter.ts): the same shader with haze, lit by the chunk.
+export function chunkTreeMaterial(material: THREE.ShaderMaterial, shared: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
+  const uniforms: Record<string, THREE.IUniform> = { ...material.uniforms, uDrawDistance: { value: 1 } };
+  for (const key of CHUNK_SHARED) if (shared[key]) uniforms[key] = shared[key];
+  return new THREE.ShaderMaterial({
+    vertexShader: groundCaptureGlsl + '\n' + material.vertexShader, // on the drawn ground
+    fragmentShader: terrainGlsl + '\n' + landLayersGlsl + '\n' + hazeGlsl + '\n' + lodFadeGlsl + '\n' + treeFragmentBody,
+    defines: { CHUNK_TREE: '' },
+    side: material.side,
+    uniforms,
   });
 }
 
@@ -232,7 +254,7 @@ export function rebuildFireflies(tree: AlienTree, genes: TreeGenes, landColor: s
 
 // A look-only change (hues, Color range, Glow, land color, shade) updates the built tree's uniforms, never rebuilds
 // it, as the performance rules ask for every look slider ([B203]).
-export function updateTreeLook(tree: AlienTree, genes: TreeGenes, landColor: string, lighting: TreeLighting): void {
+export function updateTreeLook(tree: AlienTree, genes: TreeGenes, landColor: string, lighting?: TreeLighting): void {
   const colors = treeColors({ ...genes, hueTurn: genes.hueTurn + individualTurn(genes) }, landColor); // this individual's colors
   const trunk = (tree.branchesMesh.material as THREE.ShaderMaterial).uniforms;
   const leaf = (tree.leavesMesh.material as THREE.ShaderMaterial).uniforms;
@@ -246,7 +268,8 @@ export function updateTreeLook(tree: AlienTree, genes: TreeGenes, landColor: str
   leaf.uTipColorB.value.copy(colors.tipOuter);
   leaf.uTrunkColorA.value.copy(colors.trunkBase);
   leaf.uTrunkColorB.value.copy(colors.trunkTop);
-  for (const uniforms of [trunk, leaf]) {
+  for (const uniforms of lighting ? [trunk, leaf] : []) { // none on the chunk, whose light is shared (chunkTreeMaterial)
+    if (!lighting) break;
     uniforms.uLightDirection.value.copy(lighting.lightDirection).normalize();
     uniforms.uLightIntensity.value = lighting.lightIntensity;
     uniforms.uDiffuseWrap.value = lighting.diffuseWrap;

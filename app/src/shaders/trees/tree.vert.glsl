@@ -13,6 +13,10 @@ uniform float uLeafBob; // whole-leaf bob at full wind
 uniform float uLeafSize; // longer, slower swings for bigger leaves (Zioma: heavier parts sway at a lower frequency)
 uniform float uHighWind; // 0 up to force 8, rising smoothly to 1 at force 20: the high-wind protections blend in
 uniform float uMaxLean; // the most the tip may move once the protections are on, as a share of the tree's height
+uniform float uTreeSize; // the tree's bounding radius
+uniform float uDrawDistance; // chunk trees: world units; they fade over its last fifth
+uniform float uDetailNear; // camera distance in tree sizes: leaf flutter in full nearer, none past far (small motion
+uniform float uDetailFar; // reads only up close; the whole-tree sway shows from afar)
 attribute float aShade;
 attribute float aPhase; // leaves: per-leaf wind phase (Crysis's green channel); trunk has none
 attribute float aAlong; // leaf parts: base 0 to tip 1 (trees/leafParts.ts); trunk has none, reads 0
@@ -21,6 +25,15 @@ varying vec3 vWorldNormal;
 varying vec3 vLocal;
 varying float vShade;
 varying float vAlong;
+#ifdef CHUNK_TREE
+uniform float uPlantExtent; // meters, the size placement measures on screen (treeScatter.ts recheck)
+uniform float uPlantHeight; // meters
+uniform float uLodPixels; // screen pixels per world unit at distance 1
+uniform float uSinkShare; // placement sinks a plant by this share of its height (treeScatter.ts SINK_SHARE)
+uniform float uSkipSteep; // 1 for trees, which skip ground steeper than uMaxSlopeCos; shrubs grow on cliffs
+uniform float uMaxSlopeCos;
+varying float vLodPixels;
+#endif
 
 // Crysis's waves (GPU Gems 3 ch. 16, listing 16-1): triangle waves smoothed by a cubic.
 const float WAVE_SPAN = 0.06; // phase change along one leaf length: small, so a leaf flexes as one long curve. TUNABLE
@@ -43,15 +56,24 @@ float gustFactor(vec3 origin) {
 }
 
 void main() {
+  // On the chunk each tree is one copy of its model (vegetation/treeScatter.ts): three.js's instance matrix places it.
+  #ifdef USE_INSTANCING
+    mat4 treeMatrix = modelMatrix * instanceMatrix;
+  #else
+    mat4 treeMatrix = modelMatrix;
+  #endif
   vec3 objectNormal = normal;
   vec3 bent = position;
-  float gust = gustFactor((modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
+  float gust = gustFactor((treeMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
   if (uIsLeaf > 0.5) {
     // Detail bending (listing 16-2): edges flutter along the normal, leaves bob up and down; the base-to-tip share
     // stands in for Crysis's painted edge and leaf stiffness, so bases hold still.
     // Long waves in time and space: the period grows with leaf size, the phase changes little along a leaf (its
     // wavelength spans the whole part), Crysis's fastest frequency is left out, and wind mostly grows the sway.
-    float objectPhase = fract(dot((modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, vec3(0.13)));
+    float objectPhase = fract(dot((treeMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, vec3(0.13)));
+    #ifdef USE_INSTANCING
+      objectPhase = fract(objectPhase * 977.0); // chunk trees stand meters apart in kilometer units: spread their phases
+    #endif
     float branchPhase = aPhase * 6.2832 + objectPhase;
     float vertexPhase = branchPhase + dot(position, vec3(WAVE_SPAN / max(uLeafSize, 0.1)));
     float period = sqrt(LEAF_SIZE_REF / max(uLeafSize, 0.1));
@@ -65,8 +87,9 @@ void main() {
     // Crysis moves edges along each vertex's normal (flat leaf cards); our parts are tubes closing to a point, so a
     // per-leaf direction keeps every vertex of a leaf moving together and its tip sharp.
     vec2 leafSide = vec2(cos(aPhase * 6.2832), sin(aPhase * 6.2832));
-    bent.xz += wavesSum.x * atten * uLeafEdge * uWind * gust * leafSide;
-    bent.y += wavesSum.y * atten * uLeafBob * uWind * gust;
+    float near = 1.0 - smoothstep(uDetailNear, uDetailFar, distance(cameraPosition, (treeMatrix * vec4(position, 1.0)).xyz) / max(uTreeSize * length(treeMatrix[1].xyz), 1e-6));
+    bent.xz += wavesSum.x * atten * uLeafEdge * uWind * gust * leafSide * near;
+    bent.y += wavesSum.y * atten * uLeafBob * uWind * gust * near;
   }
   // Main bending (listing 16-3): the whole tree leans along the wind, more with height, then rescaled to its distance
   // from the base so the motion stays a limited swing.
@@ -82,11 +105,40 @@ void main() {
     vec3 sphereNormal = normalize(position - uCanopyCenter + vec3(0.0, 1e-4, 0.0));
     objectNormal = normalize(mix(normal, sphereNormal, uNormalBend));
   }
-  vec4 world = modelMatrix * vec4(bent, 1.0);
+  vec4 world = treeMatrix * vec4(bent, 1.0); // for shading only; drawn camera-relative below
+  // Drawn relative to the camera (Unreal's translated world space, Cesium's relative to eye): the base goes through
+  // modelViewMatrix, built in double precision on the CPU, and the small sway is added after. Added to world positions
+  // hundreds of km out, the sway was rounded to 3 to 7 cm jumps (measured 2026-11-27).
+  #ifdef USE_INSTANCING
+    vec3 viewBase = (modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  #else
+    vec3 viewBase = (modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  #endif
+  vec3 offset = mat3(treeMatrix) * bent;
+  #ifdef CHUNK_TREE
+    // Past 80% of the draw distance the plant shrinks to nothing about its base, as rocks do (rock.vert.glsl).
+    vec3 treeBase = (treeMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float plantScale = length(treeMatrix[1].xyz);
+    // Set on the drawn ground (shaders/terrain/groundCapture.glsl); placement used the coarse map. Under water, or a tree
+    // on ground too steep, it shrinks to nothing, as Horizon Zero Dawn's placement rejects plants on the GPU.
+    float keep = 1.0;
+    GroundSample ground = groundAt(treeBase.xz);
+    if (ground.found) {
+      float lift = ground.height - uSinkShare * uPlantHeight * plantScale - treeBase.y;
+      treeBase.y += lift;
+      world.y += lift;
+      viewBase += mat3(viewMatrix) * vec3(0.0, lift, 0.0);
+      if (ground.aboveWater < 0.0 || (uSkipSteep > 0.5 && ground.normal.y < uMaxSlopeCos)) keep = 0.0;
+    }
+    vLodPixels = uPlantExtent * plantScale * uLodPixels / max(distance(cameraPosition, treeBase + vec3(0.0, 0.5 * uPlantHeight * plantScale, 0.0)), 1e-6);
+    float shown = keep * (1.0 - smoothstep(0.8 * uDrawDistance, uDrawDistance, distance(cameraPosition, treeBase)));
+    world.xyz = treeBase + (world.xyz - treeBase) * shown;
+    offset *= shown;
+  #endif
   vWorldPosition = world.xyz;
-  vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+  vWorldNormal = normalize(mat3(treeMatrix) * objectNormal);
   vLocal = position;
   vShade = aShade;
   vAlong = aAlong;
-  gl_Position = projectionMatrix * viewMatrix * world;
+  gl_Position = projectionMatrix * vec4(viewBase + mat3(viewMatrix) * offset, 1.0);
 }

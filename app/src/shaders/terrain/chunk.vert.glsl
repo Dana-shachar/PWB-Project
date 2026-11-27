@@ -52,6 +52,9 @@ uniform float uMorphEnd;
 uniform sampler2D uChunkLakeLevels; // voxel/chunkLakes.ts: R is the lake level per cell, -1000 off every lake
 uniform float uLakeCells; // the lake map's width in cells
 uniform float uChunkSize; // world units the whole chunk spans
+// voxel/groundCapture.ts draws this ground from above: the blend between levels still follows the real eye.
+uniform float uCaptureHeight;
+uniform vec3 uCaptureEye;
 
 // A lake's shore never stands below its water: the ground beside a lake is lifted to just above the level, as Unreal's
 // lake bodies shape the landscape to meet the water. The lakes are solved on a coarser map, so the finer drawn ground
@@ -114,7 +117,8 @@ float drawnElevation(vec2 patchUv, vec3 localPosition, out float morph) {
     // shared edge measure the same point (CDLOD: the distance function must agree across neighbors).
     float coarse = coarserSurface(patchUv);
     vec3 coarsePoint = (modelMatrix * vec4(localPosition.x, max(0.0, coarse + uHeightBase) * uMaxHeight, localPosition.z, 1.0)).xyz;
-    morph = clamp((distance(cameraPosition, coarsePoint) - uMorphStart) / (uMorphEnd - uMorphStart), 0.0, 1.0);
+    vec3 eye = uCaptureHeight > 0.5 ? uCaptureEye : cameraPosition;
+    morph = clamp((distance(eye, coarsePoint) - uMorphStart) / (uMorphEnd - uMorphStart), 0.0, 1.0);
     morph *= finerEdgeFade(patchUv);
     elevationRaw = mix(elevationRaw, coarse, morph);
   }

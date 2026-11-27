@@ -764,6 +764,13 @@ IDs are assigned in date order and never reused, so `ISSUES.md` and `ROADMAP.md`
 
 - Shapes are convex hulls around 20 to 40 random points (three.js ConvexGeometry) in four families, bent by noise, with a flat base sunk 10% into the ground. Colors come from the ground's: a hue range picked on a rock-color bar and a Saturation share. Plain toon facets: grain, mottling and bands were removed (2026-11-14), since on flat faces they read as noise, stains or random patches. Surface texture is to be revisited. Dana.
 
+### [S98] What stands on the ground reads the drawn ground's height on the GPU · `decided`
+**Decided:** 2026-11-25
+
+- The shown ground is drawn from above into two height windows around the eye (near 4 km at 2 m, far at least 8 km), as Unreal's foliage reads a runtime virtual texture. Plants and rocks read it in their shaders: their height, their slope, and whether they're under water or too steep, which shrinks them to nothing (Horizon Zero Dawn's GPU rejection). Placement on the CPU only chooses where.
+- Nothing large is copied back to the CPU, because each copy stalls a frame in Chrome. The CPU keeps only a small copy for its own choices (detail levels, the walk camera, picking): each window shrunk to cells of lowest and highest height, copied only where it changed. The walk camera reads an exact small block around the eye.
+- Windows wrap, so moving the eye redraws only the uncovered strip, and a changed patch only its own area. Plants, pictures and rocks are drawn relative to the camera, since positions hundreds of km out lose precision.
+
 ### [S97] Trees are species of generated trunks with 3D leaf parts · `decided`
 **Decided:** 2026-11-17
 
