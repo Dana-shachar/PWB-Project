@@ -3,6 +3,7 @@ import { buildLeafIndex, computeStitchFlags, coveringLeaves, patchKey, type Edge
 import { bakeSamplesCap, bakeSamplesForPixelWidth, createPatchTarget, PATCH_BORDER_TEXELS, type TerrainPatch } from '../planet/patch';
 import { chunkFrame, chunkPatchBox, chunkPatchPixelWidth, chunkPatchWorldSize, chunkSelectionThreshold, morphRange, rootFractions, selectChunkPatches, type ChunkDetail } from './chunkPatches';
 import { buildChunkBaseGeometry, buildFlatPatchGeometry } from './chunkPatchMesh';
+import { frameProfiler } from '../scene/frameProfiler';
 
 // Bakes one patch's heightmap into a target; false if the planet view isn't ready.
 export type BakeChunkPatch = (patch: TerrainPatch, target: THREE.WebGLRenderTarget, root: TerrainPatch) => boolean;
@@ -24,6 +25,12 @@ const MAX_BUILDS_PER_FRAME = 4;
 const MAX_BAKE_TEXELS_PER_FRAME = 1_100_000;
 const RESELECT_DISTANCE_FRACTION = 0.002;
 const RESELECT_TURN_ANGLE = 0.01;
+const NO_MORPH = { uMorphStart: { value: 0 }, uMorphEnd: { value: 0 } };
+// The color and moss bakes' own fixed size, so a patch's bake growing as it comes into view never re-bakes them. TUNABLE
+const COLOR_SAMPLES = 257;
+const MAX_COLOR_BAKES_PER_FRAME = 6; // patches whose ground color re-bakes per frame. TUNABLE
+// The chunk material's uniforms the ground's color depends on (chunk.frag.glsl up to BAKE_COLOR); a change re-bakes it.
+const COLOR_INPUTS = /^u(BaseColor|ColorByElevation|Ramp|Rock(Colors|Positions|Count|Slope|Softness)|Elevation(Min|Max)|MaxHeight|HeightBase|SeaLevel|ChunkLakeLevels|ChunkHeightMap|ChunkSize|BiomeOn|Life|ShoreReach|Algae|Moss)/;
 
 interface ChunkPatchEntry {
   patch: TerrainPatch;
@@ -34,6 +41,9 @@ interface ChunkPatchEntry {
   bakeSamples: number;
   flags: EdgeStitchFlags | undefined;
   stale: boolean; // its terrain changed: it re-bakes through the per-frame budget, keeping its old bake until then
+  colorTarget: THREE.WebGLRenderTarget | null; // its ground color, baked from above (chunk.frag.glsl BAKE_COLOR)
+  mossTarget: THREE.WebGLRenderTarget | null; // the moss's slow inputs, baked alongside (BAKE_MOSS); moss is drawn live
+  colorStale: boolean; // its color's inputs changed since that bake
   bakeCount: number;
 }
 
@@ -79,6 +89,10 @@ export class ChunkPatchRenderer {
   private boundsGround: Float32Array | undefined;
 
   private template: THREE.ShaderMaterial;
+  private bakeMaterial: THREE.ShaderMaterial;
+  private bakeMossMaterial: THREE.ShaderMaterial;
+  private bakeCamera = new THREE.OrthographicCamera();
+  private colorKey = '';
   private captureFragment: string;
   private baseCaptureMaterial: THREE.ShaderMaterial;
 
@@ -87,6 +101,8 @@ export class ChunkPatchRenderer {
     this.template = template;
     this.captureFragment = captureFragment;
     this.baseCaptureMaterial = this.captureMaterial(template.uniforms);
+    this.bakeMaterial = new THREE.ShaderMaterial({ vertexShader: template.vertexShader, fragmentShader: template.fragmentShader, defines: { BAKE_COLOR: '' }, side: template.side }); // unlit: the bake stops before any light
+    this.bakeMossMaterial = new THREE.ShaderMaterial({ vertexShader: template.vertexShader, fragmentShader: template.fragmentShader, defines: { BAKE_COLOR: '', BAKE_MOSS: '' }, side: template.side });
   }
 
   // Unlit, on the same uniform objects, so a capture never changes the lights the scene's materials share.
@@ -112,6 +128,11 @@ export class ChunkPatchRenderer {
     }
   }
 
+  // Inputs the color reads changed inside textures the key can't see (the life grid's, rewritten in place): re-bake.
+  refreshColors(): void {
+    for (const entry of this.entries.values()) entry.colorStale = true;
+  }
+
   // A new spot or size moves every vertex, so everything is rebuilt.
   configure(root: TerrainPatch, chunkSize: number, baseDepth: number): void {
     if (this.root && patchKey(this.root) === patchKey(root) && this.chunkSize === chunkSize && this.baseDepth === baseDepth) return;
@@ -129,7 +150,7 @@ export class ChunkPatchRenderer {
     for (const entry of this.entries.values()) entry.stale = true;
   }
 
-  update(camera: THREE.PerspectiveCamera, detail: ChunkDetail, bake: BakeChunkPatch, maxTextureSize: number, advanceBase: AdvanceChunkBase): void {
+  update(camera: THREE.PerspectiveCamera, detail: ChunkDetail, bake: BakeChunkPatch, maxTextureSize: number, advanceBase: AdvanceChunkBase, renderer: THREE.WebGLRenderer | null): void {
     const root = this.root;
     if (!root) return;
     const moved =
@@ -153,6 +174,7 @@ export class ChunkPatchRenderer {
     this.buildDone = true;
     this.build(camera, detail, bake, maxTextureSize, advanceBase);
     this.swap();
+    if (renderer) this.bakeColors(renderer);
     // Each patch's blend range into its coarser level, from this frame's view (chunkPatches.ts morphRange).
     this.eye.copy(camera.position);
     const threshold = chunkSelectionThreshold();
@@ -227,6 +249,7 @@ export class ChunkPatchRenderer {
             this.buildDone = false;
             return;
           }
+          if (entry.stale) entry.colorStale = true; // its ground changed; a sharper bake of the same ground keeps its colors
           entry.stale = false;
           entry.bakeCount++;
           this.setTextureUniforms(entry.material, entry.target, entry.bakeSamples);
@@ -249,10 +272,11 @@ export class ChunkPatchRenderer {
       const material = this.createMaterial(patch, target, samples, flags);
       const mesh = new THREE.Mesh(buildFlatPatchGeometry(root, patch, this.chunkSize, this.baseDepth, flags), material);
       mesh.receiveShadow = true; // rocks' shadows (props/rockScatter.ts)
+      mesh.userData.timingPart = `ground, level ${patch.depth - root.depth}`; // the Timing readout's parts: higher is nearer, finer
       this.fitBounds(mesh.geometry, patch, detail);
       mesh.visible = false;
       this.group.add(mesh);
-      this.entries.set(key, { patch, mesh, material, captureMaterial: this.captureMaterial(material.uniforms), target, bakeSamples: samples, flags, stale: false, bakeCount: 0 });
+      this.entries.set(key, { patch, mesh, material, captureMaterial: this.captureMaterial(material.uniforms), target, bakeSamples: samples, flags, stale: false, colorTarget: null, mossTarget: null, colorStale: true, bakeCount: 0 });
       builds++;
       texels += samples * samples;
     }
@@ -341,6 +365,8 @@ export class ChunkPatchRenderer {
     entry.material.dispose();
     entry.captureMaterial.dispose();
     entry.target.dispose();
+    entry.colorTarget?.dispose();
+    entry.mossTarget?.dispose();
     this.entries.delete(key);
     if (this.shown.delete(key)) {
       this.shownVersion++;
@@ -369,6 +395,8 @@ export class ChunkPatchRenderer {
         uMorphEnd: { value: 0 },
         uEdgeFiner: { value: edgeFinerVector(flags) },
         uPatchColor: { value: patchDebugColor(patch) },
+        uPatchColorMap: { value: null },
+        uPatchMossMap: { value: null },
       },
     });
     this.setTextureUniforms(material, target, samples);
@@ -378,6 +406,71 @@ export class ChunkPatchRenderer {
   private setTextureUniforms(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget, samples: number): void {
     material.uniforms.uHeightMap.value = target.texture;
     material.uniforms.uBakeSamples.value = samples;
+  }
+
+  // Re-bakes the ground color of patches whose inputs changed, shown ones first, a few per frame (the delta rule).
+  private bakeColors(renderer: THREE.WebGLRenderer): void {
+    const key = colorInputsKey(this.template.uniforms);
+    if (key !== this.colorKey) {
+      this.colorKey = key;
+      for (const entry of this.entries.values()) entry.colorStale = true;
+    }
+    const waiting = [...this.entries.values()].filter((entry) => entry.colorStale).sort((a, b) => Number(b.mesh.visible) - Number(a.mesh.visible));
+    for (const entry of waiting.slice(0, MAX_COLOR_BAKES_PER_FRAME)) this.bakeColor(entry, renderer);
+  }
+
+  // Draws one patch from straight above with the shader's color half into its color target, then switches it to read it.
+  private bakeColor(entry: ChunkPatchEntry, renderer: THREE.WebGLRenderer): void {
+    const root = this.root!;
+    const fractions = rootFractions(root, entry.patch);
+    const width = (fractions.maxU - fractions.minU) * this.chunkSize;
+    const depth = (fractions.maxV - fractions.minV) * this.chunkSize;
+    const centerX = ((fractions.minU + fractions.maxU) / 2 - 0.5) * this.chunkSize;
+    const centerZ = ((fractions.minV + fractions.maxV) / 2 - 0.5) * this.chunkSize;
+    // From above a patch never covers itself: no depth buffer.
+    entry.colorTarget ??= new THREE.WebGLRenderTarget(COLOR_SAMPLES, COLOR_SAMPLES, { depthBuffer: false });
+    entry.mossTarget ??= new THREE.WebGLRenderTarget(COLOR_SAMPLES, COLOR_SAMPLES, { depthBuffer: false });
+    const camera = this.bakeCamera;
+    camera.left = -width / 2;
+    camera.right = width / 2;
+    camera.top = depth / 2;
+    camera.bottom = -depth / 2;
+    camera.near = 0;
+    camera.far = this.chunkSize * 20;
+    camera.position.set(centerX, this.chunkSize * 10, centerZ);
+    camera.up.set(0, 0, -1);
+    camera.lookAt(centerX, 0, centerZ);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    // Filled in place: three.js keeps the uniforms object a material compiled with. Unblended: the patch's own height.
+    Object.assign(this.bakeMaterial.uniforms, entry.material.uniforms, NO_MORPH);
+    Object.assign(this.bakeMossMaterial.uniforms, entry.material.uniforms, NO_MORPH);
+    const { mesh } = entry;
+    const shownMaterial = mesh.material;
+    const wasVisible = mesh.visible;
+    const previousTarget = renderer.getRenderTarget();
+    const scissor = renderer.getScissorTest();
+    mesh.visible = true;
+    frameProfiler.untimed(() => {
+      renderer.setScissorTest(false);
+      for (const [material, target] of [[this.bakeMaterial, entry.colorTarget], [this.bakeMossMaterial, entry.mossTarget]] as const) {
+        mesh.material = material;
+        renderer.setRenderTarget(target);
+        renderer.clear();
+        renderer.render(mesh, camera);
+      }
+    });
+    renderer.setRenderTarget(previousTarget);
+    renderer.setScissorTest(scissor);
+    mesh.material = shownMaterial;
+    mesh.visible = wasVisible;
+    entry.colorStale = false;
+    entry.material.uniforms.uPatchColorMap.value = entry.colorTarget!.texture;
+    entry.material.uniforms.uPatchMossMap.value = entry.mossTarget!.texture;
+    if (entry.material.defines?.BAKED_COLOR === undefined) {
+      entry.material.defines = { ...entry.material.defines, BAKED_COLOR: '' };
+      entry.material.needsUpdate = true;
+    }
   }
 
   clear(): void {
@@ -397,4 +490,18 @@ export class ChunkPatchRenderer {
   dispose(): void {
     this.clear();
   }
+}
+
+// The color inputs' values as one string, so a change in any of them is one comparison per frame.
+function colorInputsKey(uniforms: Record<string, THREE.IUniform>): string {
+  const parts: string[] = [];
+  for (const name in uniforms) {
+    if (!COLOR_INPUTS.test(name)) continue;
+    const value = uniforms[name].value as unknown;
+    if (value instanceof THREE.Texture) parts.push(`${value.uuid}:${value.version}`);
+    else if (Array.isArray(value)) parts.push(value.map((item) => (typeof item === 'number' ? item : (item as THREE.Color).getHexString?.() ?? String(item))).join(','));
+    else if (value && typeof (value as { toArray?: unknown }).toArray === 'function') parts.push((value as THREE.Vector4).toArray().join(','));
+    else parts.push(String(value));
+  }
+  return parts.join('|');
 }

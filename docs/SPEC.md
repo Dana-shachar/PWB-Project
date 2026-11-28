@@ -1,6 +1,6 @@
 # 📐 Spec
 
-`Last updated: 2026-11-11`
+`Last updated: 2026-11-28`
 
 *What the system is: its architecture, and the decisions that define it.*
 
@@ -764,6 +764,13 @@ IDs are assigned in date order and never reused, so `ISSUES.md` and `ROADMAP.md`
 
 - Shapes are convex hulls around 20 to 40 random points (three.js ConvexGeometry) in four families, bent by noise, with a flat base sunk 10% into the ground. Colors come from the ground's: a hue range picked on a rock-color bar and a Saturation share. Plain toon facets: grain, mottling and bands were removed (2026-11-14), since on flat faces they read as noise, stains or random patches. Surface texture is to be revisited. Dana.
 
+### [S99] The chunk's ground color is baked per patch, its fine detail drawn live · `decided`
+**Decided:** 2026-11-28
+
+- Each ground patch draws its color layers once from above into its own textures, and the drawn ground reads them, as Unreal's runtime virtual textures cache a landscape's layers. Only lighting, toon shade, cast shadows, the far canopy tint, haze, and the moss itself run every frame.
+- Baked: the ramp and rock color, algae, and the moss's slow inputs (amount, suitability, hue, brightness). The moss's pattern (meters) is finer than a bake texel, so it is drawn live from those inputs; detail finer than a pixel fades (band-limiting).
+- A patch re-bakes only when its ground changes: its heights, a color setting, or the life grid. Never because the camera moved.
+
 ### [S98] What stands on the ground reads the drawn ground's height on the GPU · `decided`
 **Decided:** 2026-11-25
 
@@ -780,6 +787,7 @@ IDs are assigned in date order and never reused, so `ISSUES.md` and `ROADMAP.md`
 - Detail that only reads up close (each part's base-to-tip color) fades by the tree's size on screen, never drawn for far trees.
 - Shrubs and flowers come from the same species system. Shrubs are species with a shrub family (six growth forms), shown in their own Shrubs section of the same list; a flower will be a stem with a flower-head part (to research before building).
 - Glow gets a selective bloom halo: only leaves and fireflies are drawn into it, at half resolution.
+- Ages (Dana, 2026-11-27): a young plant is a real build with fewer, shorter limbs and fewer, smaller leaves (EZ-Tree's own options), never a shrunken adult. Each species is built at three ages, placed most young, fewer middle-aged, fewest old (Lane and Prusinkiewicz 2002); plants per area count the crowns as placed.
 - On the chunk (Dana, 2026-11-18): plants have real sizes, no terrain scale factor; they're placed on fixed 250 m tiles (Horizon Zero Dawn, Ghost of Tsushima), only changed tiles re-placed; a plant turns into a picture (impostor) below 120 px on screen; trees judge warmth within each chunk's own temperature range; weeds are folded into grass. The far tint finishes the detail chain where the trees end (their draw distance), as Ghost of Tsushima's far texture does; it may read as stains, to judge once trees fill in. Reload opens the Main chunk.
 
 ### [S96] The World Clock: one year, a track per living system · `decided`

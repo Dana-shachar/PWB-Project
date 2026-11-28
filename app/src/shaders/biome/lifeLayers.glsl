@@ -11,7 +11,9 @@ const float LIFE_MAX_COVER = 0.75; // life's strongest share over the ground (an
 // simplex noise, -1 to 1, mixed into Berg's height blend so it breaks the sun, shade and moisture areas with crisp edges.
 float lifeBreakup(vec2 meters, float sizeMeters) { // sizeMeters: Breakup size (plantTypes.ts patternMeters)
   vec2 p = meters / max(sizeMeters, 0.1);
-  return 0.57 * simplexNoise(p, 7.0) + 0.29 * simplexNoise(p * 2.03, 11.0) + 0.14 * simplexNoise(p * 4.01, 13.0);
+  float spacing = length(fwidth(p)); // one pixel, in the pattern's cells: octaves finer than a pixel fade (no flicker)
+  return 0.57 * nyquistFade(spacing) * simplexNoise(p, 7.0) + 0.29 * nyquistFade(spacing * 2.03) * simplexNoise(p * 2.03, 11.0)
+       + 0.14 * nyquistFade(spacing * 4.01) * simplexNoise(p * 4.01, 13.0);
 }
 
 // Cordonnier's hat function, the grid's own (lifeStep.frag.glsl): -1 outside survival, 1 in the ideal range.

@@ -155,14 +155,8 @@ float evalBaseGenerator(vec3 p, float seed, float baseType) {
   else return voronoiNoise3D(p, seed);
 }
 
-// Octave fade by sample spacing (Lagae and Drettakis, "Filtering Solid Gabor
-// Noise", supplementary: Nyquist is 1/(2*spacing) and the weight is
-// smoothstep(fmin, fmax, nyquist); Quilez, "bandlimiting", for the idea).
-// 0.25 and 0.95 are the paper's Perlin values, found experimentally for
-// pixel shading, so treat them as tunable here. Mapping the paper's pixel
-// spacing onto a baked vertex grid is this project's own inference.
-const float NYQUIST_FADE_MIN = 0.25;
-const float NYQUIST_FADE_MAX = 0.95;
+// Octave fades use nyquistFade (noise.glsl). Mapping the paper's pixel spacing onto a baked vertex grid is this
+// project's own inference.
 
 // Extras set per layer in main(): the spacing between baked samples measured
 // in the layer's own lattice cells (0 = no fade), and the ridged controls.
@@ -189,12 +183,6 @@ vec3 localOctaveShift(int i) {
   return vec3(13.7, 41.3, 27.1) * float(i + 1);
 }
 
-// 1 while an octave's lattice is well resolved by the sample grid, 0 once its
-// features are smaller than the grid can show.
-float octaveFade(float latticeSpacing) {
-  if (latticeSpacing <= 0.0) return 1.0;
-  return smoothstep(NYQUIST_FADE_MIN, NYQUIST_FADE_MAX, 0.5 / latticeSpacing);
-}
 
 // The amplitude total of the whole series, independent of how many octaves
 // are faded, so coarse octaves carry the same weight at every patch depth
@@ -215,7 +203,7 @@ float fullSeriesAmplitude(float octaves, float persistence) {
 // (persistence). Standard formula — verified against
 // thebookofshaders.com/13, 2026-09-14 — generalized 2026-09-30 to any base
 // generator via evalBaseGenerator, not hardcoded to Perlin. Each octave is
-// faded out once the sample grid can no longer show it (octaveFade above).
+// faded out once the sample grid can no longer show it (nyquistFade, noise.glsl).
 // A patch bake (latticeSpacing > 0) with allowDeep set keeps adding octaves
 // past `octaves` while the grid can still show them, the same persistence
 // and lacunarity series, so the coarse shape is the same at every depth and
@@ -235,7 +223,7 @@ float fbm3D(vec3 p, float seed, float baseType, float octaves, float persistence
   bool deepOn = allowDeep && latticeSpacing > 0.0 && persistence < 1.0 && lacunarity > 1.0;
   for (int i = 0; i < MAX_DEEP_OCTAVES; i++) {
     if (i >= int(octaves) && !deepOn) break;
-    float fade = octaveFade(spacing);
+    float fade = nyquistFade(spacing);
     vec3 octavePoint = useLocalDetail(octaveScale) ? localPoint + localOctaveShift(i) : samplePoint;
     if (fade <= 0.0) break; // every finer octave is faded out too
     float octaveNoise = evalBaseGenerator(octavePoint, seed, baseType);
@@ -278,7 +266,7 @@ float ridgedFbm3D(vec3 p, float seed, float baseType, float octaves, float persi
   bool deepOn = latticeSpacing > 0.0 && persistence < 1.0 && lacunarity > 1.0; // extra octaves for deep patches, see fbm3D
   for (int i = 0; i < MAX_DEEP_OCTAVES; i++) {
     if (i >= int(octaves) && !deepOn) break;
-    float fade = octaveFade(spacing);
+    float fade = nyquistFade(spacing);
     vec3 octavePoint = useLocalDetail(octaveScale) ? localPoint + localOctaveShift(i) : samplePoint;
     if (i >= int(octaves) && fade <= 0.0) break; // no finer octave can show either
     float octaveNoise = fade <= 0.0 ? 0.0 : evalBaseGenerator(octavePoint, seed, baseType);
@@ -303,7 +291,7 @@ float ridgedFbm3D(vec3 p, float seed, float baseType, float octaves, float persi
 // can differ in roughness, which plain fBm cannot. n is the signed base noise
 // (-1..1), pwr the octave's amplitude (persistence^i, which is Blender's
 // pow(lacunarity, -H)).
-// Inferred here, not documented anywhere: n is faded by octaveFade before it
+// Inferred here, not documented anywhere: n is faded by nyquistFade before it
 // enters each recurrence AND hybrid/hetero/ridged contributions are scaled by
 // the fade, so a fully faded octave adds nothing; and each result is recentred
 // and rescaled into about -1..1 by fixed estimates (these types are unbounded
@@ -323,7 +311,7 @@ float fractalNoise3D(vec3 p, float seed, float baseType, float fractalType, floa
   bool deepOn = latticeSpacing > 0.0 && persistence < 1.0 && lacunarity > 1.0; // extra octaves for deep patches, see fbm3D
   for (int i = 0; i < MAX_DEEP_OCTAVES; i++) {
     if (i >= int(octaves) && !deepOn) break;
-    float fade = octaveFade(spacing);
+    float fade = nyquistFade(spacing);
     vec3 octavePoint = useLocalDetail(octaveScale) ? localPoint + localOctaveShift(i) : samplePoint;
     if (fade <= 0.0) break; // every finer octave is faded out too
     float n = fade * evalBaseGenerator(octavePoint, seed, baseType);
@@ -531,12 +519,12 @@ float planetDetail(vec3 position, float sampleSpacing, float coveredSpacing) {
   float amplitude = 1.0;
   float frequency = DETAIL_BASE_FREQUENCY;
   for (int i = 0; i < MAX_DEEP_OCTAVES; i++) {
-    float fade = octaveFade(sampleSpacing * frequency);
+    float fade = nyquistFade(sampleSpacing * frequency);
     if (fade <= 0.0) break; // every finer octave is faded out too
     // On a chunk patch, the share of this octave the base map already holds is left out, so each counts once.
     // Never below zero: a patch coarser than the base map would otherwise subtract the base map's own shape (measured:
     // up to 1.6 km once the fade went by mesh spacing, which flattened the eroded land, 2026-11-05).
-    if (coveredSpacing > 0.0) fade = max(0.0, fade - octaveFade(coveredSpacing * frequency));
+    if (coveredSpacing > 0.0) fade = max(0.0, fade - nyquistFade(coveredSpacing * frequency));
     value += amplitude * fade * evalBaseGenerator(uLocalDetailOn > 0.5 && frequency > LOCAL_DETAIL_SCALE ? gLocalDelta * frequency + localOctaveShift(i) : position * frequency, DETAIL_SEED, 1.0);
     amplitude *= 0.5;
     frequency *= 2.0;

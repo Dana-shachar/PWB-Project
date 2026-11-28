@@ -837,7 +837,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     // sizing/resize and the render() call itself, and already updates this
     // camera's aspect from this pane's own current rect every frame, so
     // neither is this effect's job anymore.
-    function onFrame() {
+    function onFrame(frameTime: number) {
       const { planetRadius, surfaceRadius } = planetSurface();
       applyAltitudeRates(orbitControls, perspectiveCamera, planetRadius, surfaceRadius, Math.max(surfaceRadius, glowOuterRadius(planetGlow)));
       const spinNow = performance.now();
@@ -867,7 +867,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
         sharedUniformsRef.current.frustum = patchFrustum;
         perspectiveCamera.getWorldDirection(patchViewDirection).applyQuaternion(planetInverse.copy(planetGroup.quaternion).invert());
         sharedUniformsRef.current.viewDirection = patchViewDirection;
-        const nowSeconds = performance.now() / 1000;
+        const nowSeconds = frameTime / 1000;
         const seaStep = sharedUniformsRef.current.time > 0 ? Math.min(nowSeconds - sharedUniformsRef.current.time, 0.1) : 0;
         sharedUniformsRef.current.seaTime += seaStep * windTimeScale(sharedUniformsRef.current.wind);
         sharedUniformsRef.current.time = nowSeconds;

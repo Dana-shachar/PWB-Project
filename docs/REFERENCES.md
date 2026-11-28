@@ -1,6 +1,6 @@
 # 📚 References
 
-`Last updated: 2026-11-27`
+`Last updated: 2026-11-28`
 
 *Every outside source this project relies on, with what it is and what was taken from it. Cited once here, linked from everywhere else.*
 
@@ -249,6 +249,31 @@
 - 32-bit floats lose precision far from the origin, so vertices jitter from frame to frame. Unreal's rendering docs recommend shader math in translated (camera-relative) world space; Cesium's `czm_translateRelativeToEye` makes positions relative to the eye to remove jitter at large coordinates.
 - Used (`[B218]`): plants, pictures and rocks are drawn camera-relative: the base through `modelViewMatrix`, built in double precision on the CPU, then the small moves added.
 - *[Unreal, Large World Coordinates rendering](https://dev.epicgames.com/documentation/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5) · [Cesium, czm_translateRelativeToEye](https://cesium.com/downloads/cesiumjs/releases/b28/Documentation/czm_translateRelativeToEye.html). Searched 2026-11-27*
+
+**Caching a landscape's shading in textures** · Unreal Engine, runtime virtual texturing · `method used`
+- The landscape's expensive material layers are drawn once into virtual texture pages, redrawn only where something changes, and the visible landscape reads them; about 25% more memory, usually faster (Epic's docs, forum reports).
+- Used (`[S99]`, `[B219]`): each chunk patch bakes its ground color and the moss's slow inputs; fine detail stays live near the camera.
+- *[Unreal, Runtime Virtual Texturing](https://dev.epicgames.com/documentation/en-us/unreal-engine/runtime-virtual-texturing-in-unreal-engine). Search summary 2026-11-28*
+
+**Dynamic resolution** · Unreal, Unity · `considered, not used`
+- Both measure recent GPU frame times against a budget and scale render resolution, with smoothing and a fast drop on spikes. Not used: it treats the symptom; the ground's cost was fixed at its cause (`[B219]`).
+- *[Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/dynamic-resolution-in-unreal-engine) · [Unity](https://docs.unity3d.com/2022.3/Documentation/Manual/DynamicResolution.html). Search summary 2026-11-28*
+
+**One clock per frame for animation** · MDN, `requestAnimationFrame` · `method used`
+- Animate from the frame's own timestamp passed to the callback; reading `performance.now()` mid-frame doesn't keep animations in sync.
+- Used: every view's `onFrame(frameTime)`; the plants' wind and the walk camera share it.
+- *[MDN, requestAnimationFrame](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame). Read 2026-11-28*
+
+**GPU time and blocked frames in the browser** · `EXT_disjoint_timer_query_webgl2`, Long Animation Frames API · `method used`
+- A timer query around a frame gives its GPU time, read a few frames later; on Chrome over Metal single draws can't be timed. Long Animation Frames entries name the scripts in a blocked frame. Both checked live in Chrome 158.
+- Used: Debug view → Timing (`scene/frameProfiler.ts`).
+
+**Plant distributions: kernels, clustering, self-thinning** · Lane and Prusinkiewicz 2002; Beneš 2002; Deussen et al. 1998 · `read, for stage B`
+- Lane and Prusinkiewicz: plants placed one at a time from a probability field that each placed plant deforms by a kernel (inhibit near, promote farther for clumps), one kernel per species pair, largest plants first; sizes few large, more medium, most small; measured by the Hopkins index (1 random, above 1 clumped).
+- Beneš: seeds land within a radius of the parent, which clusters a species; a negative feedback keeps the simulation stable.
+- Deussen: halftoning a density map gives even, uniform spreads (what our dither does); individual-based self-thinning gives realistic size hierarchies.
+- Used so far: the age shares (few old, most young). Clumping to choose in stage B, after checking how shipped engines do it.
+- *Course folder PDFs: "Generating Spatial Distributions for Multilevel Models of Plant" (§2, §4), Benes-2002 (§3.2), "Realistic modeling and rendering of plant ecosystems" (§4.1). Read 2026-11-27*
 
 **Foliage reads the drawn terrain's height from a capture** · Unreal runtime virtual textures; the Terra grass demo; the UE5 Procedural Grass plugin · `method used`
 - The landscape's height is drawn from above into a texture that foliage samples in its vertex shader, so plants sit on the ground as drawn without the CPU knowing its fine height.

@@ -1,6 +1,6 @@
 # Biome Plan
 
-`Last updated: 2026-11-11`
+`Last updated: 2026-11-28`
 
 *The living chunk: life simulated on a grid like erosion, evolving over time, drawn as ground color from afar and as real plants up close.*
 
@@ -88,6 +88,7 @@
 - One silhouette family per species: Clumps, Cone, Umbrella, Fan, or Crown (a single trunk with a star of leaves at its top, as palms grow).
 - Shrubs have their own section and six families by growth form: Mound, Vase, Spreading, Upright, Weeping and Creeping. A Bend gene pulls limbs down to hang or up to reach, for trees too. Nothing grows below the ground: a limb reaching it runs along it.
 - Leaves are 3D parts with volume, not flat stamps, after Dana's flora references: Tendril, Curl, Frond, Spikes, Antler, Blade, Fan, Pad, Cup, Bulb. Strands taper to a point and grow out of their branch along its direction; a Droop gene bends fronds, blades and fans down or up. Up to three parts mix in one tree.
+- Young plants are simpler, not smaller copies: fewer and shorter limbs, no twigs, fewer and smaller leaves, from EZ-Tree's options (SPEC, the trees' Ages line). The age mapping is our own, TUNABLE.
 - Every leaf varies: each rolls its own size, bend, twist and brightness from a seed, so no two match and the species rebuilds the same.
 - Parts grow out of their branch: a tube's base starts at the branch's own radius and widens, capped. Pads are umbrellas (`nms-umbrella-disc-trees`): a stalk flaring into the center of a level disc with a drooping rim.
 

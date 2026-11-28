@@ -26,7 +26,8 @@ export interface SharedViewportView {
   // Per-frame work specific to this view (orbitControls.update(), a
   // specular/eye-position uniform, the planet's own patch LOD update) — runs
   // right before this view renders, every frame it's actually drawn.
-  onFrame?: () => void;
+  // frameTime: the browser's timestamp for this frame (ms), one clock for every animation in it (MDN's advice).
+  onFrame?: (frameTime: number) => void;
   // Drawn through the color grade (scene/colorGrade.ts); the chunk is, the planet isn't (Dana, 2026-11-10).
   graded?: boolean;
   // Drawn over this view right after it (the Tree view's bloom); the viewport is in canvas pixels, bottom-left origin.
@@ -119,13 +120,14 @@ export function useSharedViewportRenderer(containerRef: RefObject<HTMLElement | 
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container);
 
-    // The Debug view's Timing readout times every draw (scene/frameProfiler.ts).
+    // The Debug view's Timing readout measures each part's GPU cost (scene/frameProfiler.ts).
     frameProfiler.install(webglRenderer);
     let lastFrameStart = performance.now();
 
     let animationFrameId: number;
-    function animate() {
+    function animate(frameTime: number = performance.now()) {
       const frameStart = performance.now();
+      frameProfiler.beginFrame();
       let scriptMs = 0;
       const containerRect = container!.getBoundingClientRect();
       const containerHeight = containerRect.height;
@@ -152,7 +154,7 @@ export function useSharedViewportRenderer(containerRef: RefObject<HTMLElement | 
           view.camera.updateProjectionMatrix();
         }
         const scriptStart = performance.now();
-        view.onFrame?.();
+        view.onFrame?.(frameTime);
         scriptMs += performance.now() - scriptStart;
       };
 
@@ -163,7 +165,7 @@ export function useSharedViewportRenderer(containerRef: RefObject<HTMLElement | 
           prepare(entry);
           frameProfiler.render(() => grade.drawView(entry.view.scene, entry.view.camera, entry.left, entry.bottom, entry.width, entry.height));
         }
-        frameProfiler.pass('color grade', () => grade.finish(container!.clientWidth, containerHeight));
+        frameProfiler.render(() => grade.finish(container!.clientWidth, containerHeight));
         // Drawn over the graded frame, so what they add (the walk map) isn't graded twice.
         for (const entry of graded) entry.view.postRender?.(webglRenderer, entry.left, entry.bottom, entry.width, entry.height);
       } else {

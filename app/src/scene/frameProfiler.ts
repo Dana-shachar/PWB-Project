@@ -1,104 +1,165 @@
 import type * as THREE from 'three';
 
-// The Debug view's Timing readout: each part's real cost inside the real frame. Every draw call is bracketed by
-// gl.finish (the GPU finishes all queued work), so the time between is that draw's own GPU and driver work; GPU timer
-// queries read 0 on Chrome over Metal. Draws are named by the nearest object tagged with userData.timingPart.
-// Finishing per draw slows the frame itself, so it runs only while Timing is the shown debug view.
+// The Debug view's Timing readout. Chrome won't time single draws on the GPU, so each part's GPU cost is measured by
+// drawing it with a one-color shader for a few frames in turn (a sweep) and reading how far the frame's GPU time drops (timer query,
+// EXT_disjoint_timer_query_webgl2). Draws are named by the nearest object tagged with userData.timingPart.
+// Runs only while Timing is the shown debug view.
 
-const AVERAGE_FRAMES = 30; // costs are averaged over this many frames, about a second
+const STEP_FRAMES = 24; // frames per sweep step
+const SETTLE_FRAMES = 6; // the first frames of a step aren't counted: the change takes a frame or two to show
+const AVERAGE_FRAMES = 30; // CPU numbers are averaged over this many frames, about a second
+const SMOOTHING = 0.15; // each counted frame's weight in the running GPU averages
 
 class FrameProfiler {
   enabled = false;
-  costs = new Map<string, number>(); // ms per frame, by part
-  frameMs = 0; // the frame's length while measuring
-  scriptMs = 0; // the frame's JavaScript outside drawing (updates, placement)
-  prepMs = 0; // three.js's own work inside render calls outside the timed draws (culling, sorting, uploads)
-  outsideMs = 0; // the frame's time outside our loop (browser, garbage collection, workers)
-  private gl: WebGLRenderingContext | WebGL2RenderingContext | null = null;
-  private sums = new Map<string, number>();
+  gpuMs = 0; // the GPU's time per frame with everything drawn
+  partGpuMs = new Map<string, number>(); // how much each part adds to it
+  frameMs = 0; // time between frames
+  scriptMs = 0; // our JavaScript outside drawing (updates, placement)
+  drawCallsMs = 0; // the CPU's time issuing draws (three.js's render calls)
+  outsideMs = 0; // the frame's time outside our loop (browser, garbage collection, waiting on the GPU)
+  private gl: WebGL2RenderingContext | null = null;
+  private timer: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null;
+  private queries: { query: WebGLQuery; step: string }[] = [];
+  private frameQuery: { query: WebGLQuery; step: string } | null = null;
+  private parts = new Set<string>(); // every part seen drawing, swept in turn
+  private averages = new Map<string, number>(); // GPU ms by sweep step: 'all', or a part left out
+  private steps: string[] = [];
+  private stepFrame = 0;
+  private skipped: string | null = null; // the part left out this frame
+  private paused = false; // draws that aren't part of the frame (bakes) are never swept
+  private frames = 0;
   private frameSum = 0;
   private scriptSum = 0;
   private renderSum = 0;
-  private drawsInRender = 0;
   private loopSum = 0;
-  private inRender = false;
-  private frames = 0;
-  private outer: string | null = null; // a whole pass timed as one part (shadows, grade): draws inside add to it
 
-  // Wraps the renderer's draw call and shadow pass once.
+  // Wraps the renderer's draw call and shadow pass once, so a swept part's draws can be left out.
   install(renderer: THREE.WebGLRenderer): void {
-    this.gl = renderer.getContext();
+    this.gl = renderer.getContext() as WebGL2RenderingContext;
     const draw = renderer.renderBufferDirect.bind(renderer);
     renderer.renderBufferDirect = (...args: Parameters<typeof draw>) => {
-      if (!this.enabled || this.outer) return draw(...args);
-      const start = this.finish();
+      if (this.enabled && !this.paused) {
+        const part = partOf(args[4]);
+        this.parts.add(part);
+        // Drawn flat rather than left out, so it still hides what's behind it and the drop is its own shading.
+        if (part === this.skipped) {
+          const flat = flatVersion(args[3]);
+          if (flat) draw(args[0], args[1], args[2], flat, args[4], args[5]);
+          return;
+        }
+      }
       draw(...args);
-      this.add(partOf(args[4]), this.finish() - start);
     };
     const shadows = renderer.shadowMap.render.bind(renderer.shadowMap);
-    renderer.shadowMap.render = (...args: Parameters<typeof shadows>) => this.pass('sun shadows', () => shadows(...args));
+    renderer.shadowMap.render = (...args: Parameters<typeof shadows>) => {
+      if (this.enabled) {
+        this.parts.add('sun shadows');
+        if (this.skipped === 'sun shadows') return;
+      }
+      shadows(...args);
+    };
   }
 
-  // Times a whole pass as one part.
-  pass(part: string, run: () => void): void {
-    if (!this.enabled || this.outer) {
-      run();
-      return;
+  // Advances the sweep, collects finished GPU timers and starts this frame's.
+  beginFrame(): void {
+    const gl = this.gl;
+    if (!this.enabled || !gl) return;
+    this.timer ??= gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    if (!this.timer) return;
+    const disjoint = gl.getParameter(this.timer.GPU_DISJOINT_EXT);
+    this.queries = this.queries.filter(({ query, step }) => {
+      if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return true;
+      if (!disjoint) {
+        const ms = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6;
+        const previous = this.averages.get(step);
+        this.averages.set(step, previous === undefined ? ms : previous + (ms - previous) * SMOOTHING);
+      }
+      gl.deleteQuery(query);
+      return false;
+    });
+    this.gpuMs = this.averages.get('all') ?? 0;
+    for (const part of this.parts) {
+      const without = this.averages.get(part);
+      if (without !== undefined) this.partGpuMs.set(part, Math.max(0, this.gpuMs - without));
     }
-    this.outer = part;
-    const start = this.finish();
-    run();
-    this.add(part, this.finish() - start);
-    this.outer = null;
+    // Steps alternate with everything drawn, so each part is compared with a fresh full frame.
+    if (++this.stepFrame >= STEP_FRAMES || this.steps.length === 0) {
+      this.stepFrame = 0;
+      this.steps.shift();
+      if (this.steps.length === 0) this.steps = [...this.parts].flatMap((part) => ['all', part]).concat('all');
+    }
+    this.skipped = this.steps[0] === 'all' ? null : this.steps[0];
+    const query = gl.createQuery();
+    if (!query) return;
+    gl.beginQuery(this.timer.TIME_ELAPSED_EXT, query);
+    this.frameQuery = { query, step: this.stepFrame >= SETTLE_FRAMES ? this.steps[0] : '' };
   }
 
-  // Times a whole render call; its draws are still timed one by one inside it.
+  // Runs draws that aren't part of the shown frame (a bake), so the sweep never flattens them.
+  untimed(run: () => void): void {
+    this.paused = true;
+    try {
+      run();
+    } finally {
+      this.paused = false;
+    }
+  }
+
+  // Times the CPU side of a render call.
   render(run: () => void): void {
     if (!this.enabled) {
       run();
       return;
     }
-    this.inRender = true;
-    const start = this.finish();
+    const start = performance.now();
     run();
-    this.renderSum += this.finish() - start;
-    this.inRender = false;
+    this.renderSum += performance.now() - start;
   }
 
-  // Once per frame: its length, the JavaScript time spent outside drawing, and our loop's own length.
+  // Once per frame: ends its GPU timer and averages the CPU numbers.
   endFrame(frameMs: number, scriptMs: number, loopMs: number): void {
+    if (this.frameQuery && this.timer && this.gl) {
+      this.gl.endQuery(this.timer.TIME_ELAPSED_EXT);
+      if (this.frameQuery.step) this.queries.push(this.frameQuery);
+      else this.gl.deleteQuery(this.frameQuery.query);
+      this.frameQuery = null;
+    }
     if (!this.enabled) return;
     this.frameSum += frameMs;
     this.scriptSum += scriptMs;
     this.loopSum += loopMs;
     if (++this.frames < AVERAGE_FRAMES) return;
-    this.costs = new Map([...this.sums].map(([part, ms]) => [part, ms / this.frames]));
     this.frameMs = this.frameSum / this.frames;
     this.scriptMs = this.scriptSum / this.frames;
-    this.prepMs = (this.renderSum - this.drawsInRender) / this.frames;
+    this.drawCallsMs = this.renderSum / this.frames;
     this.outsideMs = (this.frameSum - this.loopSum) / this.frames;
-    this.reset();
+    this.frames = this.frameSum = this.scriptSum = this.renderSum = this.loopSum = 0;
   }
 
   reset(): void {
-    this.sums.clear();
-    this.frameSum = 0;
-    this.scriptSum = 0;
-    this.renderSum = 0;
-    this.drawsInRender = 0;
-    this.loopSum = 0;
-    this.frames = 0;
+    this.skipped = null;
+    this.steps = [];
+    this.parts.clear();
+    this.averages.clear();
+    this.partGpuMs.clear();
+    this.frames = this.frameSum = this.scriptSum = this.renderSum = this.loopSum = 0;
   }
+}
 
-  private finish(): number {
-    this.gl?.finish();
-    return performance.now();
+// A shader material's twin with the same vertices and a one-color pixel shader; other materials are just left out.
+const flatVersions = new WeakMap<THREE.Material, THREE.ShaderMaterial | null>();
+function flatVersion(material: THREE.Material): THREE.ShaderMaterial | null {
+  if (!flatVersions.has(material)) {
+    const shader = (material as THREE.ShaderMaterial).isShaderMaterial ? (material as THREE.ShaderMaterial) : null;
+    const flat = shader ? shader.clone() : null;
+    if (flat && shader) {
+      flat.uniforms = shader.uniforms;
+      flat.fragmentShader = 'void main() { gl_FragColor = vec4(0.5); }';
+    }
+    flatVersions.set(material, flat);
   }
-
-  private add(part: string, ms: number): void {
-    this.sums.set(part, (this.sums.get(part) ?? 0) + ms);
-    if (this.inRender) this.drawsInRender += ms;
-  }
+  return flatVersions.get(material) ?? null;
 }
 
 function partOf(object: THREE.Object3D): string {

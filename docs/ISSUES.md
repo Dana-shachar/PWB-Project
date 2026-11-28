@@ -1,6 +1,6 @@
 # 🐛 Issues
 
-`Last updated: 2026-11-27`
+`Last updated: 2026-11-28`
 
 *What is broken, what was broken and why, and problems tracked but not scheduled.*
 
@@ -1701,11 +1701,10 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Cause (measured on the GPU): positions were built in world space, hundreds of km from the origin, where 32-bit floats step 3 to 6 cm. The sway was rounded to those steps: at 844 km a vertex held still on 95% of frames, then jumped up to 3 px.
 - Fixed: drawn relative to the camera (Unreal's translated world space, Cesium's relative to eye). After: it moves on 97% of frames in sub-pixel steps, as near the origin.
 
-### [B219] Frames uneven in walk mode: the GPU takes about 21 ms a frame · `wrong but workable`
-**🔴 Open** · **Where:** the ground (`voxel/ChunkPatchRenderer.ts`, `shaders/terrain/chunk.frag.glsl`), the 2× pixel ratio
-- Measured in a forest: 20.8 ms of GPU time per frame (timer query), so frames land on 1 to 4 refreshes of a 120 Hz screen. Half resolution or the ground hidden gave a steady 120 fps; plants hidden 85; shadows, capture and biome layers made no difference.
-- The ground: 299 patches, 2.6 million triangles; a plain material instead of its shader gave 104 fps.
-- Next: the ground's triangle budget and per-pixel cost, or dynamic resolution (as engines do); not chosen.
+### [B219] Frames uneven in walk mode: the ground's pixel shading took most of the GPU · `wrong but workable`
+**✅ Fixed 2026-11-28** · **Where:** `shaders/terrain/chunk.frag.glsl`, `voxel/ChunkPatchRenderer.ts`
+- Cause (measured with Debug view → Timing's per-part GPU sweep): the ground's pixel shader, 30 to 55 ms of GPU per frame, against 7 ms with the same geometry and a one-color shader. No single feature dominated; the cost was the whole shader at every pixel. Not the cause: overlapping patches (a depth pre-pass changed nothing), plants (about 3 ms). Tiny far triangles: 18% (far cells doubled, 55.5 to 45.7 ms), still open.
+- Fixed: each patch's ground color is baked once into a texture and the drawn ground reads it (`[S99]`). Walk mode measured 12.8 to 15 ms of GPU per frame, 103 to 117 fps.
 
 ### [B220] The far height window's refresh copies 4 MB back each time · `wrong but workable`
 **🔴 Open** · **Where:** `GroundMirror.flush` in `voxel/groundCapture.ts`
@@ -1723,6 +1722,17 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B223] Plants switch to their finer detail too close, visibly · `wrong but workable`
 **🔴 Open** · **Where:** `LODS` and `recheck` in `vegetation/treeScatter.ts`, `shaders/trees/lodFade.glsl`
 - Dana, 2026-11-27: walking up to plants, they turn into the more complex geometry only when already close, and the switch is distracting. Not yet measured (the pixel thresholds per level and the fade band).
+
+### [B224] Baked ground: moss missing, blurred, then shifting when turning · `wrong but workable`
+**✅ Fixed 2026-11-28** · **Where:** `voxel/ChunkPatchRenderer.ts`, `biome/lifeGrid.ts`, `shaders/terrain/chunk.frag.glsl`
+- Every patch first took the first patch's colors: three.js keeps the uniforms object a material compiled with, and the bake replaced it. Filled in place.
+- No moss and straight patch edges: the life grid rewrites its textures in place, so the bake never saw it grow. It now counts its changes (`contentVersion`) and the ground re-bakes on each.
+- Moss blurred up close: a bake texel is about 15 m and the moss pattern about 2 m. Only the moss's slow inputs bake now; the moss is drawn live (textures far, detail near).
+- Moss shifting when turning: patches coming into view re-baked at a sharper size. The bakes now have their own fixed size and re-bake only when their ground changes (measured: 0 re-bakes while turning).
+
+### [B225] Moss jitters while panning · `minor`
+**🟡 Fix built, not tested by Dana** · **Where:** `lifeBreakup` in `shaders/biome/lifeLayers.glsl`
+- Likely aliasing (unmeasured): the moss pattern's sharp 2 m spots are finer than a pixel further away. Built: its octaves fade by size on screen (`nyquistFade`, the terrain's band-limit, now shared in `noise.glsl`).
 
 ## 🏗️ Architecture
 

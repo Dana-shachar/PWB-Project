@@ -622,6 +622,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     const upSun = new THREE.Vector3(0, 1, 0);
     // The grid's current state and its variants' visible genes (hue turn, brightness) into the chunk's uniforms.
     let lifeVariation = 1; // Variation only stretches the visible genes, so it updates here without a regrowth
+    let bakedLifeVersion = -1; // the life grid's contents the ground's baked colors were made from
     function showLife() {
       const u = material.uniforms;
       u.uLifeAlgae.value = lifeGrid.algae;
@@ -636,6 +637,10 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       const biome = settings.biome;
       lifeVariation = biome.variation;
       showLife();
+      if (lifeGrid.contentVersion !== bakedLifeVersion) {
+        bakedLifeVersion = lifeGrid.contentVersion;
+        patchRenderer.refreshColors();
+      }
       material.uniforms.uLifeInputs.value = lifeGrid.inputs;
       material.uniforms.uLifeShore.value = lifeGrid.shore;
       material.uniforms.uShoreReach.value = biome.shoreReach;
@@ -730,6 +735,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
         renderer.shadowMap.needsUpdate = true;
       }
     }
+    let frameSeconds = 0; // this frame's time, set by onFrame: plants sway on the same clock as the camera
     function updateRocks(settings: typeof patchSettingsRef.current) {
       const rockRenderer = sharedRendererRef.current.renderer;
       const heightTexture = material.uniforms.uChunkHeightMap.value as THREE.Texture | null;
@@ -770,7 +776,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       rockScatter.update(rockRenderer, shownPatches, ground, perspectiveCamera, viewHeight, settings.propSettings);
       // Trees grow from the life grid, so they show only with the Biome on.
       if (settings.biome.enabled) {
-        treeScatter.update(rockRenderer, ground, perspectiveCamera, viewHeight, settings.biome.vegetation, settings.biome.treeSpecies, settings.landColor, lifeGrid, LIFE_GRID_SIZE, performance.now() / 1000, atmosphereRef.current.wind);
+        treeScatter.update(rockRenderer, ground, perspectiveCamera, viewHeight, settings.biome.vegetation, settings.biome.treeSpecies, settings.landColor, lifeGrid, LIFE_GRID_SIZE, frameSeconds, atmosphereRef.current.wind);
       }
     }
     const patchRenderer = new ChunkPatchRenderer(material, groundCaptureFragmentGlsl);
@@ -798,8 +804,9 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     const patchViewMatrix = new THREE.Matrix4();
 
     let lastFrameTime = performance.now();
-    function onFrame() {
-      const now = performance.now();
+    function onFrame(frameTime: number) {
+      const now = frameTime;
+      frameSeconds = frameTime / 1000;
       const deltaSeconds = Math.min(0.1, (now - lastFrameTime) / 1000);
       lastFrameTime = now;
       // An editor helper: hidden while walking, or it shows through the see-through water.
@@ -912,6 +919,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
         settings.bakePatch,
         sharedRendererRef.current.renderer?.capabilities.maxTextureSize ?? 2048,
         settings.advanceChunkBase,
+        sharedRendererRef.current.renderer,
       );
       water.mesh.visible = waterWantedRef.current && patchRenderer.groundReady;
       walkMode.settleEye(); // after the ground pieces swap in, so the eye is never inside new ground

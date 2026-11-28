@@ -83,15 +83,14 @@ export function TreeViewCanvas({ viewportRef, sharedRenderer, species, landColor
     orbitRef.current = orbit;
     groundRef.current = ground;
     const trees = treesRef.current;
-    const clock = new THREE.Clock();
     const bloom = new TreeBloom();
     sharedRenderer.registerView('tree', {
       scene,
       camera,
       elementRef: viewportRef,
-      onFrame: () => {
+      onFrame: (frameTime: number) => {
         orbit.update();
-        const time = clock.getElapsedTime();
+        const time = frameTime / 1000;
         let glow = 0;
         trees.forEach(({ tree }) => {
           updateTreeWind(tree, time, windRef.current);

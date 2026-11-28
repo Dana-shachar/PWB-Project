@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { AlienTree } from '../trees/alienTree';
-import { applyTreeGenes, isShrub, treeColors, type TreeGenes, type TreeSpecies } from '../trees/treeGenes';
+import { ageGenes, applyTreeGenes, isShrub, treeColors, type TreeGenes, type TreeSpecies } from '../trees/treeGenes';
 import { applyTreeLook, buildLeaves, chunkTreeMaterial, updateTreeLook, updateTreeWind, type TreeLighting } from '../trees/treeLook';
 import { seededRandom } from '../biome/plantTypes';
 import type { RockGround } from '../props/rockScatter';
@@ -26,7 +26,13 @@ const TILE_KM = 0.25;
 const TILE_CELLS = 8; // density cells per tile side
 const MAX_PLANTS = 20000; // placed at once, nearest tiles first. TUNABLE
 const GENERATE_MS_PER_FRAME = 3; // placement work per frame, as the ground patches' build budget. TUNABLE
-const INDIVIDUALS = 3; // built per species, so a wood isn't one tree repeated. TUNABLE
+// Each species is built at these ages (shares of full-grown, trees/treeGenes.ts ageGenes), PER_AGE individuals each,
+// so a wood isn't one tree repeated and young plants have fewer parts. TUNABLE
+const AGES = [0.35, 0.65, 1];
+const PER_AGE = 2;
+const INDIVIDUALS = AGES.length * PER_AGE;
+// How often each age is placed: few old, more middle-aged, most young (Lane and Prusinkiewicz 2002, §4.2). TUNABLE
+const AGE_SHARES = [0.5, 0.33, 0.17];
 // Detail levels by a triangle budget per plant, as engines budget LODs: the leaves first lose mesh resolution, then
 // parts (the rest grown by sqrt so the canopy's mass holds). Trunk segments around, the pixel height each starts at,
 // and whether it casts a sun shadow (only the close level, as engines limit shadow distance). TUNABLE
@@ -39,10 +45,6 @@ const LODS = [
   { leafTriangles: 0, segments: null, minPixels: 0, casts: false, impostor: true }, // a picture of the plant (impostor.ts)
 ];
 const LOD_FADE_BAND = 0.25; // a level dissolves into the next over this share past its threshold (lodFade.glsl). TUNABLE
-// Shrub heights, meters: drawn per plant from min to max, skewed short (the share raised to SHRUB_SKEW). TUNABLE
-const SHRUB_HEIGHT = { min: 0.6, max: 8, skew: 1.8 };
-const shrubHeight = (share: number) => SHRUB_HEIGHT.min * Math.pow(SHRUB_HEIGHT.max / SHRUB_HEIGHT.min, Math.pow(share, SHRUB_HEIGHT.skew));
-const SHRUB_MEAN_HEIGHT = Array.from({ length: 1000 }, (_, i) => shrubHeight((i + 0.5) / 1000)).reduce((sum, value) => sum + value, 0) / 1000;
 const LEAST_DETAIL = 0.3; // the lowest mesh resolution before parts are dropped instead
 const triangleCount = (geometry: THREE.BufferGeometry) => (geometry.index?.count ?? geometry.getAttribute('position').count) / 3;
 const MIN_PIXELS = 2; // smaller than this on screen is never drawn
@@ -379,7 +381,10 @@ export class TreeScatter {
         entry.lookKey = lookKey;
         entry.canopy = canopyColor(each.genes, landColor);
         this.speciesVersion++; // the far tint takes the new color
-        for (const model of entry.models) for (const tree of model.trees) updateTreeLook(tree, { ...each.genes, seed: model.genes.seed }, landColor);
+        entry.models.forEach((model, k) => {
+          const genes = ageGenes({ ...each.genes, seed: model.genes.seed }, AGES[Math.floor(k / PER_AGE)]);
+          for (const tree of model.trees) updateTreeLook(tree, genes, landColor);
+        });
       }
       if (entry.spread !== (each.genes.spread ?? 0.3)) {
         entry.spread = each.genes.spread ?? 0.3;
@@ -400,9 +405,8 @@ export class TreeScatter {
     if (!entry) return;
     entry.models.push(this.buildIndividual(renderer, entry.genes, entry.landColor, entry.models.length, entry.shrub));
     if (entry.models.length < INDIVIDUALS) return;
-    // Shrubs are drawn at their own heights (place), so their crowns count at the mean height's scale.
-    const scaleOf = (model: Model) => (entry.shrub ? SHRUB_MEAN_HEIGHT / model.height : 1);
-    entry.crownRadius = entry.models.reduce((sum, model) => sum + model.crownRadius * scaleOf(model), 0) / entry.models.length;
+    // The crowns' mean as placed: each age weighted by how often it is placed.
+    entry.crownRadius = entry.models.reduce((sum, model, k) => sum + (model.crownRadius * AGE_SHARES[Math.floor(k / PER_AGE)]) / PER_AGE, 0);
     this.speciesVersion++;
     // The far tint takes the plants' own color as seen (the impostors' source), read back once without stalling.
     void Promise.all(entry.models.map((model) => impostorColor(renderer, model.trees[0]))).then((colors) => {
@@ -413,7 +417,7 @@ export class TreeScatter {
   }
 
   private buildIndividual(renderer: THREE.WebGLRenderer, genes: TreeGenes, landColor: string, k: number, shrub: boolean): Model {
-    const individual = { ...genes, seed: genes.seed + k * 7919 };
+    const individual = ageGenes({ ...genes, seed: genes.seed + k * 7919 }, AGES[Math.floor(k / PER_AGE)]);
     const build = (segments: number[] | null) => {
       const tree = new AlienTree();
       applyTreeGenes(tree, individual);
@@ -713,7 +717,10 @@ export class TreeScatter {
   // A plant at chunk uv (u, v), upright on the drawn ground. Every number is drawn first, so a plant's look never
   // depends on whether it is kept.
   private place(random: () => number, ground: RockGround, settings: VegetationSettings, id: string, entry: SpeciesModels, u: number, v: number, shrub: boolean): Plant | null {
-    const individual = Math.floor(random() * entry.models.length);
+    const ageRoll = random();
+    let ageIndex = 0;
+    for (let sum = AGE_SHARES[0]; ageRoll >= sum && ageIndex < AGES.length - 1; sum += AGE_SHARES[++ageIndex]);
+    const individual = ageIndex * PER_AGE + Math.floor(random() * PER_AGE);
     const turn = random() * Math.PI * 2;
     const sizeRoll = random();
     const keepRoll = random();
@@ -730,8 +737,8 @@ export class TreeScatter {
     this.skipReason = 'zone';
     if (keepRoll >= zoneShare((raw - ground.elevationMin) / relief, aboveWater, settings)) return null;
     const model = entry.models[individual];
-    // Trees vary ± SIZE_SPREAD; shrubs take their own height, mostly short with some tall.
-    const sizeShare = shrub ? shrubHeight(sizeRoll) / model.height : 1 + (sizeRoll * 2 - 1) * SIZE_SPREAD;
+    // Drawn at its build's real size (its age sets that), ± SIZE_SPREAD.
+    const sizeShare = 1 + (sizeRoll * 2 - 1) * SIZE_SPREAD;
     const scaleWorld = sizeShare / 1000; // model units are meters, world units kilometers
     const height = model.height * scaleWorld;
     const groundY = groundHeight;

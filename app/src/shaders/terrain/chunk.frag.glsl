@@ -43,6 +43,14 @@ uniform vec4 uPlantZones; // vegetationSettings.ts zoneShare: x tree line, y its
 uniform vec2 uCanopyFade; // km from the eye: the far tint fades in from x to y, as the drawn trees fade out
 const float CANOPY_TINT = 0.8; // how much the far tint covers the ground where plants fully cover it. TUNABLE
 uniform vec3 uPatchColor;
+// The patch's ground color, baked once per change (ChunkPatchRenderer bakeColor), as runtime virtual textures cache a
+// landscape's layers: RGB the color's square root (moss not yet on it), A algae's shine over SHINE_RANGE.
+uniform sampler2D uPatchColorMap;
+// The moss's slow inputs, baked with it: R amount, G suitability, B hue turn, A brightness. Its breakup pattern is
+// finer than a bake texel, so moss itself is drawn live from these (textures far, detail near).
+uniform sampler2D uPatchMossMap;
+const float SHINE_RANGE = 4.0; // above algae's most shine (plantTypes.ts look.shine, up to 2)
+const float MOSS_HUE_RANGE = 360.0; // degrees the moss bake's hue turn spans
 // Per life type (lifeLayers.glsl lifeLayer): hue, shade, mask (x: brightness), velvet (w: shine).
 uniform vec4 uAlgaeHue;
 uniform vec4 uAlgaeShade;
@@ -241,7 +249,30 @@ void main() {
   }
 
   vec3 surfaceColor = uBaseColor;
+  float shine = 1.0; // the life types' highlight strength over the ground's
   vec3 fill = fillLight(normal, normalize(mat3(modelMatrix) * vec3(0.0, 1.0, 0.0)), uFillColor, uAmbient);
+  vec3 up = normalize(mat3(modelMatrix) * vec3(0.0, 1.0, 0.0));
+  float mossAmount = 0.0;
+  float mossSuitability = 0.0;
+  float mossHueTurn = 0.0;
+  float mossBrightness = 1.0;
+#ifdef BAKED_COLOR
+  if (vIsTopSurface > 0.5) {
+    vec2 patchUv = (vWorldPosition.xz / uChunkSize + 0.5 - uPatchUvMin) / (uPatchUvMax - uPatchUvMin);
+    vec2 bakedUv = vec2(patchUv.x, 1.0 - patchUv.y); // the bake looks down with -z up
+    vec4 baked = texture2D(uPatchColorMap, bakedUv);
+    surfaceColor = baked.rgb * baked.rgb;
+    shine = baked.a * SHINE_RANGE;
+    vec4 moss = texture2D(uPatchMossMap, bakedUv);
+    mossAmount = moss.r;
+    mossSuitability = moss.g;
+    mossHueTurn = (moss.b - 0.5) * MOSS_HUE_RANGE;
+    mossBrightness = moss.a * 2.0;
+  } else if (uColorByElevation > 0.5) {
+    float wallFraction = ((vWorldPosition.y / uMaxHeight - uHeightBase) - uElevationMin) / max(0.0001, uElevationMax - uElevationMin);
+    surfaceColor = terrainRampColor(wallFraction, uRampColors, uRampPositions, int(uRampCount));
+  }
+#else
   if (uColorByElevation > 0.5) {
     // Top surface: elevationRaw, sampled from the heightmap, full detail.
     // Walls/bottom cap: a plain mapping of the fragment's own real world
@@ -259,25 +290,21 @@ void main() {
   // Life on the top surface (lifeLayers.glsl): its cover and colors, after the ground color so its edge can follow the
   // ground's own texture.
   float algaeCover = 0.0;
-  float mossCover = 0.0;
   vec3 algaeColor = vec3(0.0);
-  vec3 mossColor = vec3(0.0);
   float algaeBrightness = 1.0;
-  float mossBrightness = 1.0;
   if (uBiomeOn > 0.5 && vIsTopSurface > 0.5) {
     vec2 lifeUv = vWorldPosition.xz / uChunkSize + 0.5;
     vec4 algaeVariants = max(lifeSampleSmooth(uLifeAlgae, lifeUv, 512.0), 0.0); // biome/lifeGrid.ts LIFE_GRID_SIZE
     vec4 mossVariants = max(lifeSampleSmooth(uLifeMoss, lifeUv, 512.0), 0.0);
     float algaeAmount = dot(algaeVariants, vec4(1.0));
-    float mossAmount = dot(mossVariants, vec4(1.0));
+    mossAmount = dot(mossVariants, vec4(1.0));
     // The cell's look is its variants' mix, weighted by abundance.
     vec4 algaeWeights = algaeVariants / max(algaeAmount, 1e-5);
     vec4 mossWeights = mossVariants / max(mossAmount, 1e-5);
     vec4 algaeHue = uAlgaeHue + vec4(dot(algaeWeights, uAlgaeVariantHue), 0.0, 0.0, 0.0);
-    vec4 mossHue = uMossHue + vec4(dot(mossWeights, uMossVariantHue), 0.0, 0.0, 0.0);
+    mossHueTurn = dot(mossWeights, uMossVariantHue);
     algaeBrightness = max(uAlgaeMask.x + dot(algaeWeights, uAlgaeVariantBrightness), 0.0);
     mossBrightness = max(uMossMask.x + dot(mossWeights, uMossVariantBrightness), 0.0);
-    vec3 up = normalize(mat3(modelMatrix) * vec3(0.0, 1.0, 0.0));
     // The landform's normal, as rock reads it: life follows real slopes and shade, not every small bump.
     float upness = dot(rockNormal, up);
     // This pixel's own temperature, moisture and sunlight, by the grid's rules (lifeInputs.frag.glsl), with hollows
@@ -297,13 +324,29 @@ void main() {
     float algaeWetness = lifeShoreWetness(waterline, lifeSampleSmooth(uLifeShore, lifeUv, 512.0).r, uShoreReach, uChunkSize * 1000.0);
     vec3 algaeInputs = vec3(temperature, algaeWetness, sunlight); // aquatic: near water, by height and distance
     algaeCover = lifeLayer(algaeAmount, upness, groundDetail, lifeSuitability(algaeInputs, uAlgaeTemperature, uAlgaeMoisture, uAlgaeSun), algaeHue, uAlgaeShade, uAlgaeMask, algaeColor);
-    float mossDetail = lifeBreakup(vWorldPosition.xz * 1000.0, uMossShade.z); // chunk-local meters: large-scale breakup of its areas
-    mossCover = lifeLayer(mossAmount, upness, mossDetail, lifeSuitability(lifeInputs, uMossTemperature, uMossMoisture, uMossSun), mossHue, uMossShade, uMossMask, mossColor);
+    mossSuitability = lifeSuitability(lifeInputs, uMossTemperature, uMossMoisture, uMossSun);
   }
 
   // Never fully opaque, so the ground's color texture always shows through. Inferred, TUNABLE.
   surfaceColor = mix(surfaceColor, lifeTint(surfaceColor, algaeColor, algaeBrightness), algaeCover * LIFE_MAX_COVER);
-  surfaceColor = mix(surfaceColor, lifeTint(surfaceColor, mossColor, mossBrightness), mossCover * LIFE_MAX_COVER);
+  shine = mix(1.0, uAlgaeVelvet.w, algaeCover);
+#ifdef BAKE_COLOR
+#ifdef BAKE_MOSS
+  gl_FragColor = vec4(clamp(mossAmount, 0.0, 1.0), mossSuitability, mossHueTurn / MOSS_HUE_RANGE + 0.5, mossBrightness * 0.5);
+#else
+  gl_FragColor = vec4(sqrt(max(surfaceColor, 0.0)), shine / SHINE_RANGE);
+#endif
+  return;
+#endif
+#endif
+  // Moss over the ground, drawn live in both paths: its breakup is a pattern of meters, finer than the bake.
+  if (uBiomeOn > 0.5 && vIsTopSurface > 0.5) {
+    vec3 mossColor;
+    float mossDetail = lifeBreakup(vWorldPosition.xz * 1000.0, uMossShade.z); // chunk-local meters: large-scale breakup of its areas
+    float mossCover = lifeLayer(mossAmount, dot(rockNormal, up), mossDetail, mossSuitability, uMossHue + vec4(mossHueTurn, 0.0, 0.0, 0.0), uMossShade, uMossMask, mossColor);
+    surfaceColor = mix(surfaceColor, lifeTint(surfaceColor, mossColor, mossBrightness), mossCover * LIFE_MAX_COVER);
+    shine *= mix(1.0, uMossVelvet.w, mossCover);
+  }
   // The land's wall always runs from the base up to the ground; water sits on top of it (chunkWaterWall.frag.glsl).
   // Far forests (as engines show them past the trees' draw distance): the ground takes the canopy color where plants grow.
   if (uCanopyFade.y > 0.0 && vIsTopSurface > 0.5) { // the ground only: walls repeat the top edge's uv down
@@ -321,7 +364,7 @@ void main() {
     surfaceColor = mix(surfaceColor * 0.35, tint, clamp(max(plants.r, plants.g) * 1.5, 0.0, 1.0));
   }
 
-  specular *= mix(1.0, uAlgaeVelvet.w, algaeCover) * mix(1.0, uMossVelvet.w, mossCover); // each type's shine
+  specular *= shine; // each life type's shine
   vec3 litColor = surfaceColor * (fill + diffuse) + specular;
   // Unity Toon Shader's blend (UniversalToonBodyDoubleShadeWithFeather.hlsl): the base is the surface times the light,
   // not darkened by angle, and the shade its own color. Half-Lambert from the smooth landform normal, Unity's default

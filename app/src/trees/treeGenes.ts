@@ -204,6 +204,28 @@ export function growth(genes: TreeGenes): number {
   return THREE.MathUtils.clamp(share, 0.2, 1);
 }
 
+// What a just-sprouted plant keeps of its adult genes; age 0 to 1 blends to the adult. Twigs only from TWIGS_FROM.
+// Our own mapping onto EZ-Tree's options, not from a source. TUNABLE
+const YOUNG_SHARES = { size: 0.2, limbs: 0.3, leaves: 0.25, leafSize: 0.5 };
+const TWIGS_FROM = 0.5;
+
+// The genes a plant has at this age (a share of full-grown): smaller, fewer limbs and leaves, no twigs when young.
+export function ageGenes(genes: TreeGenes, age: number): TreeGenes {
+  if (age >= 1) return genes;
+  const share = (young: number) => THREE.MathUtils.lerp(young, 1, age);
+  const size = share(YOUNG_SHARES.size);
+  return {
+    ...genes,
+    height: genes.height * size,
+    trunkRadius: genes.trunkRadius * size,
+    limbLength: genes.limbLength * size,
+    limbs: Math.max(1, Math.round(genes.limbs * share(YOUNG_SHARES.limbs))),
+    twigs: age < TWIGS_FROM ? 0 : Math.round(genes.twigs * share(YOUNG_SHARES.limbs)),
+    leafCount: Math.max(1, Math.round(genes.leafCount * share(YOUNG_SHARES.leaves))),
+    leafSize: genes.leafSize * share(YOUNG_SHARES.leafSize),
+  };
+}
+
 // This individual's hue turn within the species' Color range, from its own seed, so a tree keeps its color
 // (as SpeedTree's hue variation shifts each instance, REFERENCES.md).
 export function individualTurn(genes: TreeGenes): number {

@@ -340,3 +340,14 @@ float simplexNoise3D(vec3 v, float seed) {
   m = m * m;
   return 105.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3))); // roughly -1..1
 }
+
+// Band-limiting (Lagae and Drettakis, "Filtering Solid Gabor Noise", supplementary: Nyquist is 1/(2*spacing), weight
+// smoothstep(fmin, fmax, nyquist); Quilez, "bandlimiting"): 1 while a pattern's cells span several samples or pixels,
+// 0 once finer than one. spacing: one sample or pixel, in the pattern's own cells (0 = no fade). The paper's Perlin
+// values, TUNABLE. Shared by the terrain's octaves and the life layers' patterns.
+const float NYQUIST_FADE_MIN = 0.25;
+const float NYQUIST_FADE_MAX = 0.95;
+float nyquistFade(float spacing) {
+  if (spacing <= 0.0) return 1.0;
+  return smoothstep(NYQUIST_FADE_MIN, NYQUIST_FADE_MAX, 0.5 / spacing);
+}

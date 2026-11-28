@@ -1,6 +1,6 @@
 # Roadmap
 
-`Last updated: 2026-11-27`
+`Last updated: 2026-11-28`
 
 *Where the project stands and what gets built next, by stage and feature.*
 
@@ -8,29 +8,32 @@
 > Current status only. Weekly reports are in `WEEKLY-PUSHES.md`. Architecture and decisions are in `SPEC.md`; bugs are in `ISSUES.md`. Outside sources are in `REFERENCES.md`. Repo layout is in `README.md`.
 
 > [!IMPORTANT]
-> **Start from here (2026-11-27):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
+> **Start from here (2026-11-28):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
 >
-> **State.** Not yet committed: this block's last additions and `docs/screenshots/2026-11-27-tiny-plants-scattered.png`. Committed today: trees and shrubs on the chunk, the height capture (plants and rocks read the drawn ground on the GPU, `[S98]`), camera-relative drawing for plants and rocks, the walk-lag fixes (`[B213]`, `[B217]`, `[B218]`). Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
+> **State.** Committed 2026-11-28: young plants built with fewer parts (step 1 stage A), one frame clock for all animation, Debug view → Timing with real GPU cost per part, the ground's color baked per patch with moss drawn live (`[S99]`, fixes `[B219]`, `[B224]`), the moss pattern band-limited (`[B225]`, untested). Walk mode measured 12.8 to 15 ms of GPU per frame (was 35 to 55). Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
 >
-> **Pick up exactly here (Dana's order, 2026-11-27).**
-> 1. **Scattering and the forest look.** The life grid grows each species (own moisture, temperature and sun genes; seeds near parents for clumps; shade; thinning; placement reads each species' amount). Sources read: Deussen 1998, Lane and Prusinkiewicz 2002 (largest first, per-pair kernels), Beneš 2002, Makowski 2019. No large empty areas: hardy sparse plants everywhere except truly impossible ground.
->    - Dana, 2026-11-27: very small plants scattered singly over bare ground "make 0 sense" (`docs/screenshots/2026-11-27-tiny-plants-scattered.png`). Not diagnosed: measure the drawn sizes there (species Size range, shrub scale, sink) before planning; the clumping and the growth stages decide which sizes appear where.
-> 2. **Plant evolution and growth stages.** Plants of one species at different ages, so some are small and young and some old and large, growing over the World Clock; evolution of the species' genes across eras, as algae and moss already do (`[S87]`).
-> 3. **Wind, next step (proposed, not approved):** Zioma's trunk motion (GPU Gems 3 ch. 6: a lean plus a spring-back that overshoots, faster small waves, motion across the wind, a phase per plant, stiffer plants slower and smaller) so plants never stand still between gusts, and a stronger `MAIN_BEND`. Dana kept the leaf flutter after testing it again (2026-11-27).
+> **Next, in Dana's order (2026-11-28):**
+> 1. **Grass and weeds**, as step 1 stage D ("no large empty areas"). The spec folds weeds into grass; the biome plan has grass as the life grid's next type. Research first: Ghost of Tsushima's procedural grass (GDC 2021, in the course folder) and Horizon Zero Dawn's GPU placement (REFERENCES); then a plan with grass density from the life grid, drawn on the GPU near the camera. Dana: the ground between plants reads empty; grass "would also help".
+> 2. **Clumping** (stage B): how shipped engines group plants (Unreal's Procedural Foliage Tool, Horizon Zero Dawn's density maps) and tile edges; the papers are read (REFERENCES, Plant distributions). Dana: scattering "is still an issue".
+> 3. **Each species' own range and amount from the life grid** (stage C).
+> 4. **Small agreed fixes:** `[B215]` plants under water and the tide; stop building the unused far-mesh level (`minPixels: Infinity` in `LODS`); the readout's "Skipped: too steep" always reads 0.
+> 5. **Performance:** the far ground's tiny triangles (18% of the old ground cost, Dana: "still a lot"); patch selection and seam flags recomputed only for changed patches (agreed); the far window's 4 MB copies (`[B220]`, agreed); measure the bakes' memory (estimated up to about 190 MB, unmeasured).
+> 6. **Step 2:** plants growing over the World Clock (ages in years over the species' years to full-grown give the age share) and evolution of species' genes across eras (`[S87]`).
+> 7. **Step 3, proposed only:** Zioma's trunk motion for wind (GPU Gems 3 ch. 6).
 >
-> **Open bugs from this round:** frames uneven, the GPU at 21 ms a frame, mostly the ground (`[B219]`); the far window's 4 MB copies (`[B220]`, fix agreed); flutter measured from the coarse height (`[B221]`); pictures don't sway (`[B222]`); plants switch to finer detail too close, visibly (`[B223]`); the walk-mode start lands on a lake (`[B214]`).
+> **To test (Dana):** moss jitter while panning (`[B225]`); the young plants' look; the lag in a dense spot.
 >
-> **Performance, agreed or proposed:** stage 2 of the lag plan, agreed: patch selection (`selectChunkPatches`) and seam flags (`computeStitchFlags`) recomputed only for changed patches (the delta rule). Proposed, not approved: rocks placed on the GPU as trees are (a fixed set of candidate spots per patch, each reading the density in its shader), removing their density copies (23 during a walk-mode start, up to 55 ms each).
+> **Open decisions (Dana's):** moss strength (BIOME-PLAN, ground layer); shrub species are built tree-sized (adult 7 to 16 m, in the Tree view); the weekly push for Session 14, on her call.
 >
-> **Small fixes agreed, not built:** `[B215]` plants under water and the tide; stop building the unused far-mesh level (`minPixels: Infinity` in `LODS`); the readout's "Skipped: too steep" now always reads 0 (the steep test moved to the GPU).
+> **What Dana said this round (2026-11-27 to 28), to read requests by:** small plants "should have less parts / look younger, not just the same plant but shrunken"; she never asked to reduce the trees ("fix the plant number" was misread as fewer trees and reverted); yesterday's small shrubs were "very sparse", not a carpet; the animation is now fine; the near ground looked uniform and the moss blurry, fixed by drawing moss live.
 >
-> **Docs to finish:** the links for the height-capture sources (Unreal runtime virtual textures, the Terra grass demo, the UE5 Procedural Grass plugin) in REFERENCES. The weekly push entry for this round (Session 14) isn't written: Dana decides when.
+> **Open bugs:** `[B220]`, `[B221]` flutter from the coarse height, `[B222]` pictures don't sway, `[B223]` finer detail switches too close, `[B214]` walk start on a lake, `[B225]` (untested). `[B168]` is tabled by Dana; the shadow hard edge (`[B193]`) waits; open alongside: `[B189]`, `[B191]`, `[B164]`, `[B211]`.
 >
 > **Dana's requests for later:** more variation within a species, creepers drawn to trees, temperature in the biome mutations, Tree view colors matching the scene's light, the eye height, flowers.
 >
-> **Rules learned this round.** Measure on the GPU itself, never ask Dana to judge by eye; her questions are answered before any code. List every CPU reader of a value before moving it to the GPU. Test the way Dana does: walk mode, up close, several spots.
+> **Docs to finish:** the height-capture sources' links in REFERENCES (Unreal runtime virtual textures added; the Terra grass demo and the UE5 Procedural Grass plugin still missing).
 >
-> `[B168]` is tabled by Dana until she asks; the shadow hard edge (`[B193]`) waits. Open alongside: rock scattering (`[B189]`), shadow flicker (`[B191]`), `[B164]`, pan lag (`[B211]`).
+> **Rules learned this round.** Check ROADMAP and the plan docs for her documented direction before reading a short request, and never attribute a result to her wording. Answer her questions first. Look at the result myself at a view like hers (walk mode, near ground, a few spots, Main chunk) before handing over a test. Keep one tab drawing when measuring; stop mine after. Check what already exists before planning (the chunk's split rule already capped triangle size). Remove temporary hooks before a hand-off.
 ---
 
 ## 🧭 Direction
