@@ -10,7 +10,7 @@
 > [!IMPORTANT]
 > **Start from here (2026-11-28):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
 >
-> **State.** Committed 2026-11-28: young plants built with fewer parts (step 1 stage A), one frame clock for all animation, Debug view → Timing with real GPU cost per part, the ground's color baked per patch with moss drawn live (`[S99]`, fixes `[B219]`, `[B224]`), the moss pattern band-limited (`[B225]`, untested). Walk mode measured 12.8 to 15 ms of GPU per frame (was 35 to 55). Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
+> **State.** Committed 2026-11-28: young plants built with fewer parts (step 1 stage A), one frame clock for all animation, Debug view → Timing with real GPU cost per part, the ground's color baked per patch with moss drawn live (`[S99]`, `[B219]` mostly fixed and set aside by Dana, `[B224]` fixed), the moss pattern band-limited (`[B225]`, untested). Walk mode measured 12.8 to 15 ms of GPU per frame (was 35 to 55). Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
 >
 > **Next, in Dana's order (2026-11-28):**
 > 1. **Grass and weeds**, as step 1 stage D ("no large empty areas"). The spec folds weeds into grass; the biome plan has grass as the life grid's next type. Research first: Ghost of Tsushima's procedural grass (GDC 2021, in the course folder) and Horizon Zero Dawn's GPU placement (REFERENCES); then a plan with grass density from the life grid, drawn on the GPU near the camera. Dana: the ground between plants reads empty; grass "would also help".

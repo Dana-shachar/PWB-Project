@@ -1702,7 +1702,8 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Fixed: drawn relative to the camera (Unreal's translated world space, Cesium's relative to eye). After: it moves on 97% of frames in sub-pixel steps, as near the origin.
 
 ### [B219] Frames uneven in walk mode: the ground's pixel shading took most of the GPU · `wrong but workable`
-**✅ Fixed 2026-11-28** · **Where:** `shaders/terrain/chunk.frag.glsl`, `voxel/ChunkPatchRenderer.ts`
+**🟡 Mostly fixed 2026-11-28** · **Where:** `shaders/terrain/chunk.frag.glsl`, `voxel/ChunkPatchRenderer.ts`
+- Dana, 2026-11-28: better but "not entirely" fixed; set aside for now. What's left: the far ground's tiny triangles (below) and her dense-spot test.
 - Cause (measured with Debug view → Timing's per-part GPU sweep): the ground's pixel shader, 30 to 55 ms of GPU per frame, against 7 ms with the same geometry and a one-color shader. No single feature dominated; the cost was the whole shader at every pixel. Not the cause: overlapping patches (a depth pre-pass changed nothing), plants (about 3 ms). Tiny far triangles: 18% (far cells doubled, 55.5 to 45.7 ms), still open.
 - Fixed: each patch's ground color is baked once into a texture and the drawn ground reads it (`[S99]`). Walk mode measured 12.8 to 15 ms of GPU per frame, 103 to 117 fps.
 
