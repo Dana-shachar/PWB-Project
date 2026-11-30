@@ -6,20 +6,35 @@ import type { ResponseRange } from '../biome/plantTypes';
 export interface PlantLayerSettings {
   enabled: boolean;
   density: number; // share of full cover where the layer thrives, 0 to 1
-  drawDistance: number; // km from the camera the layer is drawn to
+}
+
+// Grass blades near the camera (vegetation/grassField.ts). Every field is a shader setting: a change reruns nothing.
+export interface GrassSettings {
+  enabled: boolean;
+  density: number; // share of full cover where grass thrives, 0 to 1
+  height: number; // meters, a blade's mean height
+  edgeFade: number; // the grass map range grass thins over where it stops (count, height and ground color together)
+  hueTurn: number; // degrees, turned from the plants' average canopy hue (grassColors.ts plantsHue)
+  tipTurn: number; // degrees, the blade tips' hue turned from the base
+  weedHueTurn: number; // degrees, the weeds' hue turned from the grass's
+  hueSpread: number; // degrees, the second hue grass varies toward across the field
+  saturation: number; // colorfulness against the land's own: 1 the land's, 0 gray
+  brightness: number; // lightness against the land's, for grass, weeds and the grass color on the ground
 }
 
 export interface VegetationSettings {
   trees: PlantLayerSettings;
   shrubs: PlantLayerSettings;
+  grass: GrassSettings;
   treeLine: number; // share of the chunk's own height range where plants start thinning out toward the peaks
   shoreGap: number; // share of the chunk's relief above the water line where plants reach full density
 }
 
 export const DEFAULT_VEGETATION_SETTINGS: VegetationSettings = {
-  // Shrubs end sooner, as engines cut small foliage; both go on as pictures (2 triangles) past their meshes. TUNABLE
-  trees: { enabled: true, density: 0.6, drawDistance: 2 },
-  shrubs: { enabled: true, density: 0.5, drawDistance: 0.6 },
+  // How far each shows is one rule for every scattered object: size on screen, within the shared draw distance (propSettings.ts).
+  trees: { enabled: true, density: 0.6 },
+  shrubs: { enabled: true, density: 0.5 },
+  grass: { enabled: true, density: 1, height: 0.3, edgeFade: 0.08, hueTurn: 0, tipTurn: 25, weedHueTurn: 60, hueSpread: 25, saturation: 1, brightness: 1 }, // TUNABLE
   treeLine: 0.85,
   shoreGap: 0.006,
 };
@@ -46,18 +61,13 @@ export function zoneShare(heightShare: number, aboveWater: number, settings: Veg
 export function woodyVigor(fit: number): number {
   return CLIMATE_FLOOR + (1 - CLIMATE_FLOOR) * Math.max(0, fit);
 }
-export const DRAW_DISTANCE_RANGE: [number, number] = [0.05, 5]; // km, the sliders' range
-const OLD_TREE_DEFAULT = 0.6; // the trees' default before impostors, raised with them
-const OLD_SHRUB_DEFAULT = 0.25; // the shrubs' default before their pictures, raised with them
-
-// Saves from the first build kept 6 and 3 km, which drew thousands of plants too small to see: they take the defaults.
+// Saves from before the shared draw distance kept one per layer: dropped, as rocks, trees and shrubs share one now.
 export function migrateVegetation(saved: Partial<VegetationSettings> | undefined): VegetationSettings {
   const layer = (key: 'trees' | 'shrubs') => {
-    const merged = { ...DEFAULT_VEGETATION_SETTINGS[key], ...saved?.[key] };
-    const stale = merged.drawDistance > DRAW_DISTANCE_RANGE[1] || (key === 'trees' && merged.drawDistance === OLD_TREE_DEFAULT) || (key === 'shrubs' && merged.drawDistance === OLD_SHRUB_DEFAULT);
-    return stale ? { ...merged, drawDistance: DEFAULT_VEGETATION_SETTINGS[key].drawDistance } : merged;
+    const { drawDistance: _dropped, ...rest } = { ...DEFAULT_VEGETATION_SETTINGS[key], ...saved?.[key] } as PlantLayerSettings & { drawDistance?: number };
+    return rest;
   };
-  return { trees: layer('trees'), shrubs: layer('shrubs'), treeLine: saved?.treeLine ?? DEFAULT_VEGETATION_SETTINGS.treeLine, shoreGap: saved?.shoreGap ?? DEFAULT_VEGETATION_SETTINGS.shoreGap };
+  return { trees: layer('trees'), shrubs: layer('shrubs'), grass: { ...DEFAULT_VEGETATION_SETTINGS.grass, ...saved?.grass }, treeLine: saved?.treeLine ?? DEFAULT_VEGETATION_SETTINGS.treeLine, shoreGap: saved?.shoreGap ?? DEFAULT_VEGETATION_SETTINGS.shoreGap };
 }
 
 // Where each layer can live (Cordonnier's hat per input, the worst wins): temperature as a share of the chunk's own
@@ -78,4 +88,10 @@ export const SHRUB_RANGES: WoodyRanges = {
   temperature: { min: 0.05, idealMin: 0.25, idealMax: 1, max: 1.01 },
   moisture: { min: 0.1, idealMin: 0.25, idealMax: 1.05, max: 1.3 },
   sun: { min: 0.05, idealMin: 0.25, idealMax: 1, max: 1.01 },
+};
+// Grass is the most tolerant layer, filling ground the woody plants leave (the trees' shade thins it, treeScatter.ts).
+export const GRASS_RANGES: WoodyRanges = {
+  temperature: { min: -0.01, idealMin: 0.1, idealMax: 1, max: 1.01 },
+  moisture: { min: 0.0, idealMin: 0.1, idealMax: 1.1, max: 1.3 },
+  sun: { min: 0.0, idealMin: 0.15, idealMax: 1, max: 1.01 },
 };

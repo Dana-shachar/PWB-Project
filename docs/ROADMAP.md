@@ -8,32 +8,28 @@
 > Current status only. Weekly reports are in `WEEKLY-PUSHES.md`. Architecture and decisions are in `SPEC.md`; bugs are in `ISSUES.md`. Outside sources are in `REFERENCES.md`. Repo layout is in `README.md`.
 
 > [!IMPORTANT]
-> **Start from here (2026-11-28):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
+> **Start from here (2026-11-30):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
 >
-> **State.** Committed 2026-11-28: young plants built with fewer parts (step 1 stage A), one frame clock for all animation, Debug view → Timing with real GPU cost per part, the ground's color baked per patch with moss drawn live (`[S99]`, `[B219]` mostly fixed and set aside by Dana, `[B224]` fixed), the moss pattern band-limited (`[B225]`, untested). Walk mode measured 12.8 to 15 ms of GPU per frame (was 35 to 55). Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
+> **State.** Committed 2026-11-30: grass and weeds near the camera (step 1 stage D, `[S100]`): Ghost of Tsushima's method in `Quick_Grass`'s WebGL form, three detail levels to 50 m, the grass color on the ground under and past the blades, hue from the plants' canopies, its own Grass section after Moss; light made look-only for life (`[B226]`); one shared Draw distance and Distance fade for rocks, trees and shrubs, size on screen deciding inside it (`[S101]`); night (the sky, haze and fill dim with Light intensity); fireflies and the glow halo on the chunk; Moss and Algae switches; all panel sections closed on load; walk speed ×0.1 to ×5. Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
 >
-> **Next, in Dana's order (2026-11-28):**
-> 1. **Grass and weeds**, as step 1 stage D ("no large empty areas"). The spec folds weeds into grass; the biome plan has grass as the life grid's next type. Research first: Ghost of Tsushima's procedural grass (GDC 2021, in the course folder) and Horizon Zero Dawn's GPU placement (REFERENCES); then a plan with grass density from the life grid, drawn on the GPU near the camera. Dana: the ground between plants reads empty; grass "would also help".
-> 2. **Clumping** (stage B): how shipped engines group plants (Unreal's Procedural Foliage Tool, Horizon Zero Dawn's density maps) and tile edges; the papers are read (REFERENCES, Plant distributions). Dana: scattering "is still an issue".
-> 3. **Each species' own range and amount from the life grid** (stage C).
-> 4. **Small agreed fixes:** `[B215]` plants under water and the tide; stop building the unused far-mesh level (`minPixels: Infinity` in `LODS`); the readout's "Skipped: too steep" always reads 0.
-> 5. **Performance:** the far ground's tiny triangles (18% of the old ground cost, Dana: "still a lot"); patch selection and seam flags recomputed only for changed patches (agreed); the far window's 4 MB copies (`[B220]`, agreed); measure the bakes' memory (estimated up to about 190 MB, unmeasured).
-> 6. **Step 2:** plants growing over the World Clock (ages in years over the species' years to full-grown give the age share) and evolution of species' genes across eras (`[S87]`).
-> 7. **Step 3, proposed only:** Zioma's trunk motion for wind (GPU Gems 3 ch. 6).
+> **Next, in Dana's order (2026-11-30):**
+> 1. **Open grass and light bugs:** grass bright at night (`[B232]`), glow halo too faint (`[B233]`, raise the chunk's strength), distance fade shrinks instead of fading (`[B229]`), Draw distance still reruns while dragging (`[B228]`, measure first).
+> 2. **Performance:** GPU went from about 23 to 27–29 ms at the usual spot after the grass; suspect the two noise patterns the ground shader now computes per pixel (unmeasured; bake them once if confirmed).
+> 3. **Clumping** (stage B), **each species' own range** (stage C), the small agreed fixes (`[B215]`, the unused far-mesh level, "Skipped: too steep"), the far ground's triangles, step 2 (growth over the World Clock) and step 3 (Zioma's trunk motion), as in the stage list.
 >
-> **To test (Dana):** moss jitter while panning (`[B225]`); the young plants' look; the lag in a dense spot.
+> **To test (Dana):** grass sway after raising it (lean 0.8); trees' wind (Dana: hard to see; inputs measured normal, not yet compared with before); fireflies closer and faster; moss jitter (`[B225]`).
 >
-> **Open decisions (Dana's):** moss strength (BIOME-PLAN, ground layer); shrub species are built tree-sized (adult 7 to 16 m, in the Tree view); the weekly push for Session 14, on her call.
+> **Open decisions (Dana's):** moss strength (BIOME-PLAN, ground layer); shrub species built tree-sized; the weekly push for Session 14, on her call; a grass reach control beyond 50 m (offered, not asked).
 >
-> **What Dana said this round (2026-11-27 to 28), to read requests by:** small plants "should have less parts / look younger, not just the same plant but shrunken"; she never asked to reduce the trees ("fix the plant number" was misread as fewer trees and reverted); yesterday's small shrubs were "very sparse", not a carpet; the animation is now fine; the near ground looked uniform and the moss blurry, fixed by drawing moss live.
+> **What Dana said this round (2026-11-28 to 30):** grass "shorter and denser", the older taller blades kept as weeds interspersed; tips a bit different from the base, not the whole blade; grass hues tied to the trees and shrubs; "it doesn't make sense to see some things and not others", similar-size objects show the same way at a distance; every panel section closed on load; sliders never recompute what they don't change ("I shouldn't have to mention this").
 >
-> **Open bugs:** `[B220]`, `[B221]` flutter from the coarse height, `[B222]` pictures don't sway, `[B223]` finer detail switches too close, `[B214]` walk start on a lake, `[B225]` (untested). `[B168]` is tabled by Dana; the shadow hard edge (`[B193]`) waits; open alongside: `[B189]`, `[B191]`, `[B164]`, `[B211]`.
+> **Open bugs:** `[B228]`, `[B229]`, `[B232]`, `[B233]`, `[B220]`, `[B221]`, `[B222]`, `[B223]`, `[B214]`, `[B225]` (untested). `[B168]` tabled; `[B193]` waits; open alongside: `[B189]`, `[B191]`, `[B164]`, `[B211]`.
 >
-> **Dana's requests for later:** more variation within a species, creepers drawn to trees, temperature in the biome mutations, Tree view colors matching the scene's light, the eye height, flowers.
+> **Dana's requests for later:** more variation within a species, creepers drawn to trees, temperature in the biome mutations, Tree view colors matching the scene's light, the eye height, flowers. A combobox (type or pick) design-system entry belongs to another project's chat, not here.
 >
-> **Docs to finish:** the height-capture sources' links in REFERENCES (Unreal runtime virtual textures added; the Terra grass demo and the UE5 Procedural Grass plugin still missing).
+> **Docs to finish:** the height-capture sources' links in REFERENCES (the Terra grass demo and the UE5 Procedural Grass plugin still missing).
 >
-> **Rules learned this round.** Check ROADMAP and the plan docs for her documented direction before reading a short request, and never attribute a result to her wording. Answer her questions first. Look at the result myself at a view like hers (walk mode, near ground, a few spots, Main chunk) before handing over a test. Keep one tab drawing when measuring; stop mine after. Check what already exists before planning (the chunk's split rule already capped triangle size). Remove temporary hooks before a hand-off.
+> **Rules learned this round.** Before handing over any slider, check myself that it reruns nothing it doesn't change. Test the way Dana does (walk mode, her spot, the control she moves) before saying a thing is fixed. Temporary console logs for her to reproduce a bug are fine; remove them before the commit.
 ---
 
 ## 🧭 Direction
@@ -56,7 +52,7 @@
 > **Plan to the final (Dana, 2026-11-14).** This order replaces the list below where they differ.
 > 1. 🟡 **Ground moss look:** ✅ large coverage areas from sun, shade and moisture, broken up by large-scale noise (`[S95]`, Breakup size and amount). ⏸️ Deferred: the layered moss skirt where ground meets rock (CryEngine's layered moss for Ryse: shells pushed out, their border pushed back into the rock; smoothed normals; base band near the camera only). ❌ Moss on rocks as a tint, small clumps. Rocks are plain toon facets; surface texture to revisit.
 > 2. 🟡 **World Clock** (first, then trees, which evolve on it; `[S96]`). ✅ v1 (2026-11-16): one world year, the biome as its first track (length dragged on the dock, synced with Years), life grown to the playhead's year, erosion a track on the clock (2026-11-17, replacing its own timeline), both docks on one layout (Stop and Play/Pause, Unit, After Effects' time zoom, ticks with units). ⏸️ Deferred until after trees (Dana, 2026-11-16): stored eras, one 8-bit snapshot per era of everything shown (algae, moss and trees together, so the format is built once), which turn on Play for the final video and make scrubbing instant; nearest-era snapping first, a crossfade only if playback looks jumpy. Then the "Running a timeline simulation..." popup (needs a modal in the `ui-design` skill). Reruns only when a simulation setting moves.
-> 3. ⚪ **Grass**, drawn near the camera from the grid's density.
+> 3. 🟡 **Grass** (`[S100]`, 2026-11-30): ✅ blades near the camera from the density map, weeds, the grass color on the ground. Open: `[B232]`, a reach past 50 m if wanted.
 > 4. 🟡 **Trees** (`[S97]`). ✅ Species from EZ-Tree (MIT) with our 3D leaf parts, gradients and toon shader, the Tree view, three-level randomizing with locks (2026-11-17). ✅ Joints, umbrella pads, Vary at the Mutation rate, the Tip color up close (2026-11-17). Next: the order in the Start block; detail by distance (under 2 pixels not drawn, canopy masses far away); sun shadows. ⏸️ Flowers after trees, in the same species engine (Dana, 2026-11-17).
 > 5. ⚪ **Variety:** two more planets rerolled from Flora's systems.
 > 6. ⚪ **Only if time:** agents as populations on the grid (they change the planet on their own between eras), a volcanic region (cones and a lava shader) on a planet.

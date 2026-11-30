@@ -221,7 +221,8 @@ export class GroundCapture {
 
   // Once a frame, after the patches update: redraws only what changed.
   update(renderer: THREE.WebGLRenderer, ground: CaptureGround, inputs: GroundCaptureInputs): void {
-    const farSpan = Math.min(Math.max(FAR_MIN_SPAN_KM, 2 * inputs.reachKm), inputs.chunkSize);
+    // Rounded up to a power of two, so dragging Draw distance redraws the far window only when it crosses a doubling.
+    const farSpan = Math.min(Math.max(FAR_MIN_SPAN_KM, 2 ** Math.ceil(Math.log2(Math.max(2 * inputs.reachKm, 1e-6)))), inputs.chunkSize);
     const all = inputs.key !== this.lastKey || this.far.span !== farSpan || this.near.span !== NEAR_SPAN_KM;
     this.lastKey = inputs.key;
     this.near.span = NEAR_SPAN_KM;

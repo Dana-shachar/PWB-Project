@@ -326,6 +326,24 @@
 - Steps of aging and seeding, spread distance, collision radius with overlap priority, shade radius, "can grow in shade", scale by age: the engine form of plants as competing circles, per instance.
 - *[Procedural Foliage Tool](https://dev.epicgames.com/documentation/unreal-engine/procedural-foliage-tool-in-unreal-engine). Read 2026-11-10*
 
+**Procedural grass** · Wohllaib, "Procedural Grass in Ghost of Tsushima", GDC 2021 · `method used`
+- Blades on a jittered grid on tiles around the camera, each dropped where the texture has no grass; clumps by a procedural Voronoi (facing, height, color); a cubic Bezier blade shaped by tilt and bend, 15 vertices near and 7 far; past the blades a far texture on the terrain.
+- Used: the grass's placement, clumps, blade shape, detail levels and the grass color on the ground (`[S100]`). The slides are mostly images, so numbers not shown there are ours, TUNABLE.
+- *Course folder PDF: gdc_2021_procedural_grass_in_got.pdf. Read 2026-11-28*
+
+**Grass in WebGL** · SimonDev, `Quick_Grass` (MIT) · `method used`
+- Ghost of Tsushima's method without compute shaders: one shared blade set per 10 m patch drawn as instances, the work in the vertex shader; a coarse set past 15 m, nothing past 100 m; wind as noise scrolling across the field leaning each blade.
+- Used: the patch layout, the vertex-shader placement and the wind (`vegetation/grassField.ts`, `shaders/grass/grass.vert.glsl`). Changed: the patch list updates only when the eye moves or turns, not every frame.
+- *[github.com/simondevyoutube/Quick_Grass](https://github.com/simondevyoutube/Quick_Grass). Read 2026-11-28*
+
+**Sky brightness follows the sun** · Unreal SkyAtmosphere; three.js `Sky.js` (Preetham) · `method used`
+- Sky radiance is proportional to the sun's illuminance (Unreal); Preetham's sky luminance scales with the sun's intensity.
+- Used: Light intensity dims the sky, clouds, haze and sky fill, to a starlight floor (`skyBrightness`). Recalled, not re-read; the floor is ours, TUNABLE.
+
+**Grass by slope** · Unreal landscape grass · `method used`
+- Landscape grass types are weighted by the layer and slope they grow on, so cover fades with slope instead of a cut.
+- Used: grass thins from 35° to 60° (`SLOPE_COS` in `vegetation/grassField.ts`). Recalled, not re-read; the angles are ours, TUNABLE.
+
 **Runtime GPU placement from density maps** · Horizon Zero Dawn, GDC 2017 · `method used`
 - All vegetation placed on the GPU at runtime from 2D maps (about 0.25 ms per frame); the same ecotope data drives asset choice, distribution and colorization.
 - *[Van Muijden, GPU-Based Procedural Placement in Horizon Zero Dawn](https://www.guerrilla-games.com/read/gpu-based-procedural-placement-in-horizon-zero-dawn). Search summary 2026-11-10*

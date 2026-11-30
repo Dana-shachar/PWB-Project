@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MIN_SCREEN_PIXELS } from './propSettings';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import quadVertexGlsl from '../shaders/heightmap/heightmapBrush.vert.glsl?raw';
 import terrainGlsl from '../shaders/terrain/terrain.glsl?raw';
@@ -47,7 +48,7 @@ const SMALL_SIZE = [0.15, 0.7];
 // a normal distribution): CLUSTER_SHARE of small rocks around boulders, the rest scattered in the field. TUNABLE
 const CLUSTER_SHARE = 0.7;
 const CLUSTER_SPREAD = 1.5; // the children's spread, in boulder sizes
-const MIN_PIXELS = 2; // a rock is kept where it would cover this many pixels (rock.vert.glsl fades it below)
+const MIN_PIXELS = MIN_SCREEN_PIXELS; // a rock is kept where it would cover this many pixels (rock.vert.glsl fades it below)
 // Unreal's foliage placement: Z Offset (sunk into the ground) and Align to Normal (tilted with the slope). TUNABLE
 const SINK_SHARE = 0.1;
 const TILT_SHARE = 0.5;
@@ -163,6 +164,7 @@ export class RockScatter {
   private saturation = { value: 0.5 };
   private pixelsPerUnit = { value: 1000 };
   private drawDistance = { value: 20 };
+  private fadeWidth = { value: 0.2 }; // propSettings.ts fadeWidth
   private frustum = new THREE.Frustum();
   private viewMatrix = new THREE.Matrix4();
   private box = new THREE.Box3();
@@ -215,7 +217,7 @@ export class RockScatter {
         vertexShader,
         fragmentShader,
         lights: true, // three.js's shadow uniforms (shared with the chunk material)
-        uniforms: { ...shared, uShapeSeed: { value: index + 1 }, uShapeBottom: { value: -0.5 }, uShapeHeight: { value: 1 }, uRockSink: { value: SINK_SHARE }, uRockTilt: { value: TILT_SHARE }, uHueTurn: this.hueTurn, uHueRange: this.hueRange, uRockSaturation: this.saturation, uPixelsPerUnit: this.pixelsPerUnit, uDrawDistance: this.drawDistance, uWorldScale: this.worldScale },
+        uniforms: { ...shared, uShapeSeed: { value: index + 1 }, uShapeBottom: { value: -0.5 }, uShapeHeight: { value: 1 }, uRockSink: { value: SINK_SHARE }, uRockTilt: { value: TILT_SHARE }, uHueTurn: this.hueTurn, uHueRange: this.hueRange, uRockSaturation: this.saturation, uPixelsPerUnit: this.pixelsPerUnit, uDrawDistance: this.drawDistance, uFadeWidth: this.fadeWidth, uWorldScale: this.worldScale },
       });
       this.materials.push(material);
       const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), material, capacity);
@@ -242,6 +244,7 @@ export class RockScatter {
     this.saturation.value = settings.saturation;
     this.pixelsPerUnit.value = viewHeightPixels / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
     this.drawDistance.value = settings.drawDistance;
+    this.fadeWidth.value = settings.fadeWidth;
     this.viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.viewMatrix);
     if (settings.seed !== this.shapeSeed) this.buildShapes(settings.seed);

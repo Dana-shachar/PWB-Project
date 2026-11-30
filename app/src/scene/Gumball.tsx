@@ -43,8 +43,8 @@ export interface GumballTarget {
 
 const MIN_ZOOM_LEVEL = 10;
 const MAX_ZOOM_LEVEL = 400;
-const MIN_WALK_SPEED = 0.5;
-const MAX_WALK_SPEED = 100; // raised from 10 (Dana, 2026-11-04: "the max speed seems very slow"). TUNABLE
+const MIN_WALK_SPEED = 0.1; // Dana, 2026-11-29: ×0.1 to ×5 (the lowest was too fast on flat ground). TUNABLE
+const MAX_WALK_SPEED = 5;
 // The Speed slider runs 0 to 100 on a log scale, so the slow end stays fine-grained.
 const walkSpeedAt = (position: number) => MIN_WALK_SPEED * (MAX_WALK_SPEED / MIN_WALK_SPEED) ** (position / 100);
 const walkSpeedPosition = (multiplier: number) => (100 * Math.log(multiplier / MIN_WALK_SPEED)) / Math.log(MAX_WALK_SPEED / MIN_WALK_SPEED);

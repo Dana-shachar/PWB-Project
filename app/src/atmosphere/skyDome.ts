@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import vertexShader from '../shaders/atmosphere/skyDome.vert.glsl?raw';
 import fragmentShader from '../shaders/atmosphere/skyDome.frag.glsl?raw';
 import type { AtmosphereSettings } from './atmosphereSettings';
+import { skyBrightness } from './atmosphereSettings';
 import { MAX_MOONS, moonColorsForSky } from './moonTexture';
 
 // The chunk's sky: three.js's hemisphere-lights sky dome (MIT; offset 33 and exponent 0.6 on a 4000-radius sphere),
@@ -37,6 +38,7 @@ export function createSkyDome(): SkyDome {
       uSunDirection: { value: new THREE.Vector3(1, 1, 1) },
       uAmbient: { value: 0.2 },
       uLightIntensity: { value: 1 },
+      uSkyLight: { value: 1 }, // atmosphereSettings.ts skyBrightness: the sky dims with the key light, the moons don't
       uDiffuseWrap: { value: 0 },
       uMoonEnabled: { value: 0 },
       uMoonCount: { value: 0 },
@@ -135,6 +137,7 @@ export function setSkyDomeLight(sky: SkyDome, ambient: number, intensity: number
   const uniforms = sky.mesh.material.uniforms;
   uniforms.uAmbient.value = ambient;
   uniforms.uLightIntensity.value = intensity;
+  uniforms.uSkyLight.value = skyBrightness(intensity);
   uniforms.uDiffuseWrap.value = wrap;
 }
 

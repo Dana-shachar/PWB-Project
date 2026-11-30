@@ -1,12 +1,14 @@
 import * as THREE from 'three';
+import { MIN_SCREEN_PIXELS } from '../props/propSettings';
 import { AlienTree } from '../trees/alienTree';
 import { ageGenes, applyTreeGenes, isShrub, treeColors, type TreeGenes, type TreeSpecies } from '../trees/treeGenes';
+import { BLOOM_LAYER } from '../trees/treeBloom';
 import { applyTreeLook, buildLeaves, chunkTreeMaterial, updateTreeLook, updateTreeWind, type TreeLighting } from '../trees/treeLook';
 import { seededRandom } from '../biome/plantTypes';
 import type { RockGround } from '../props/rockScatter';
 import { NEAR_METERS, plantStats, type Skips } from './plantStats';
 import { CELL_PIXELS, captureImpostor, impostorColor, impostorMesh, impostorSize, type Impostor } from './impostor';
-import { SHRUB_RANGES, TREE_RANGES, woodyVigor, zoneShare, type PlantLayerSettings, type VegetationSettings, type WoodyRanges } from './vegetationSettings';
+import { GRASS_RANGES, SHRUB_RANGES, TREE_RANGES, woodyVigor, zoneShare, type PlantLayerSettings, type VegetationSettings, type WoodyRanges } from './vegetationSettings';
 
 // Trees and shrubs on the land chunk, on fixed tree tiles (below), as
 // Horizon Zero Dawn places vegetation: a density per cell from the world's maps, dithered into plants, layer by layer.
@@ -44,14 +46,15 @@ const LODS = [
   { leafTriangles: 300, segments: [4, 3, 3, 3], minPixels: Infinity, casts: false }, // off: pictures are cheaper
   { leafTriangles: 0, segments: null, minPixels: 0, casts: false, impostor: true }, // a picture of the plant (impostor.ts)
 ];
-const LOD_FADE_BAND = 0.25; // a level dissolves into the next over this share past its threshold (lodFade.glsl). TUNABLE
+const LOD_CROSS_FADE = 0.25; // a level dissolves into the next over this share past its threshold (lodFade.glsl CROSS_FADE). TUNABLE
 const LEAST_DETAIL = 0.3; // the lowest mesh resolution before parts are dropped instead
 const triangleCount = (geometry: THREE.BufferGeometry) => (geometry.index?.count ?? geometry.getAttribute('position').count) / 3;
-const MIN_PIXELS = 2; // smaller than this on screen is never drawn
+const MIN_PIXELS = MIN_SCREEN_PIXELS; // smaller than this on screen is never drawn, as rocks (propSettings.ts)
 const RECHECK_METERS = 3; // levels are rechecked after the eye moves this far, not every frame. TUNABLE
 const FULL_COVER = 0.85; // crowns per area at full density: a closed canopy with gaps. Inferred, TUNABLE
 const MAX_SLOPE_COS = Math.cos(THREE.MathUtils.degToRad(45)); // steeper ground holds no trees; shrubs take cliffs. TUNABLE
 const SHRUB_SHADE_TOLERANCE = 0.4; // Makowski's s_tol for shrubs: their growth under a closed canopy. Inferred, TUNABLE
+const GRASS_SHADE_TOLERANCE = 0.25; // grass under a closed canopy: undergrowth as the trees' inverse (Horizon Zero Dawn). Inferred, TUNABLE
 const TRUNK_CLEAR_SHARE = 0.3; // shrubs keep this share of a tree's crown radius clear around its trunk. TUNABLE
 const SIZE_SPREAD = 0.25; // each plant's size, ± this share. TUNABLE
 const SINK_SHARE = 0.02; // sunk into the ground by this share of its height, so slopes show no gap. TUNABLE
@@ -112,6 +115,11 @@ interface TilePlants {
   distance: number; // km across the ground from the eye to the tile's center
 }
 
+// What tree placement and the density map read from the settings: grass's own settings leave both alone.
+function woodyKey(settings: VegetationSettings): string {
+  return JSON.stringify([settings.trees, settings.shrubs, settings.treeLine, settings.shoreGap]);
+}
+
 // Cordonnier's hat: -1 outside survival, 1 in the ideal range, linear between (lifeStep.frag.glsl's hat).
 function hat(value: number, range: WoodyRanges['temperature']): number {
   if (value < range.min || value > range.max) return -1;
@@ -155,6 +163,23 @@ export class TreeScatter {
   private viewMatrix = new THREE.Matrix4();
   private pixelsPerUnit = 1000;
   private lodPixels: THREE.IUniform = { value: 1000 }; // shared by every plant material: device pixels per world unit at 1
+  private fadeWidth = { value: 0.2 }; // propSettings.ts fadeWidth, shared by every plant material
+  // Fireflies on the chunk: each full-detail plant whose individual has them gets that individual's points, placed by
+  // the plant's matrix (trees/treeLights.ts builds them in the Tree view's meters). Rebuilt with the levels recheck.
+  fireflies = new THREE.Group();
+  private fireflyMaterials = new Map<THREE.Points, THREE.ShaderMaterial>(); // each source's material, sized for kilometers
+  // The strongest glow among the species, for the chunk's glow halo (trees/treeBloom.ts setStrength).
+  get glow(): number {
+    let most = 0;
+    for (const entry of this.species.values()) for (const model of entry.models) most = Math.max(most, (model.trees[0].leavesMesh.material as THREE.ShaderMaterial).uniforms.uGlow?.value ?? 0);
+    return most;
+  }
+  private fireflyVersion = -1;
+  private fireflyGround: RockGround | null = null;
+  private reachKm = 20; // how far plants show: the shared draw distance, cut where the largest plant drops under MIN_PIXELS
+  get visibleReachKm(): number {
+    return this.reachKm;
+  }
   private changedPatches = false; // a patch's plants appeared or went: recheck now
   private lastCheck = new THREE.Vector3(Infinity, 0, 0);
   private drawnVersion = -1;
@@ -165,7 +190,7 @@ export class TreeScatter {
   private cappedTiles = 0;
   private tilesAcrossNow = 1;
   private syncedLand = '';
-  private layoutFor: { settings: VegetationSettings | null; inputs: number; species: number; heightBase: number; chunkSize: number } = { settings: null, inputs: -1, species: -1, heightBase: 0, chunkSize: 0 };
+  private layoutFor: { settings: string | null; inputs: number; species: number; heightBase: number; chunkSize: number } = { settings: null, inputs: -1, species: -1, heightBase: 0, chunkSize: 0 };
   private layoutVersion = 0;
   version = 0; // counts changes to the sun-casting copies, so the shadow map redraws only then
 
@@ -246,10 +271,14 @@ export class TreeScatter {
     lifeGridSize: number,
     time: number,
     wind: number,
+    fadeWidth: number, // Distance fade (propSettings.ts)
+    drawDistance: number, // km, the outer limit shared by every scattered object (propSettings.ts); size on screen decides inside it
   ): void {
+    this.reachKm = drawDistance;
+    this.fadeWidth.value = fadeWidth;
     const anyOn = settings.trees.enabled || settings.shrubs.enabled;
     this.group.visible = anyOn;
-    if (!anyOn) return;
+    if (!anyOn && !settings.grass.enabled) return; // grass reads the density map, which needs the inputs below
     // Device pixels, so a picture's resolution compares with what the screen actually shows (2 per CSS pixel on Retina).
     this.pixelsPerUnit = (viewHeightPixels * renderer.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
     this.lodPixels.value = this.pixelsPerUnit;
@@ -277,6 +306,7 @@ export class TreeScatter {
         for (const tile of this.tiles.values()) tile.layoutKey = -1;
       });
     }
+    if (!anyOn) return;
     // Species are checked only when the list (a new array on any edit) or the land color changes.
     if (speciesList !== this.syncedList || landColor !== this.syncedLand) {
       this.syncedList = speciesList;
@@ -285,19 +315,27 @@ export class TreeScatter {
     }
     this.buildNext(renderer);
     for (const entry of this.species.values()) for (const model of entry.models) for (const tree of model.trees) updateTreeWind(tree, time, wind);
+    for (const material of this.fireflyMaterials.values()) material.uniforms.uTime.value = time;
+    this.fireflies.visible = this.group.visible;
+    if (this.fireflyVersion !== this.speciesVersion) this.placeFireflies();
     if (!this.inputs) return;
 
     // A new layout only when what placement reads changes (settings are a new object on any edit).
-    if (settings !== this.layoutFor.settings || this.inputsVersion !== this.layoutFor.inputs || this.speciesVersion !== this.layoutFor.species || ground.heightBase !== this.layoutFor.heightBase || ground.chunkSize !== this.layoutFor.chunkSize) {
-      this.layoutFor = { settings, inputs: this.inputsVersion, species: this.speciesVersion, heightBase: ground.heightBase, chunkSize: ground.chunkSize };
+    const layoutSettings = woodyKey(settings); // Draw distance only changes which tiles are in reach, added or dropped as the eye moves
+    if (layoutSettings !== this.layoutFor.settings || this.inputsVersion !== this.layoutFor.inputs || this.speciesVersion !== this.layoutFor.species || ground.heightBase !== this.layoutFor.heightBase || ground.chunkSize !== this.layoutFor.chunkSize) {
+      this.layoutFor = { settings: layoutSettings, inputs: this.inputsVersion, species: this.speciesVersion, heightBase: ground.heightBase, chunkSize: ground.chunkSize };
       this.layoutVersion++;
-      for (const entry of this.species.values()) {
-        const reachKm = entry.shrub ? settings.shrubs.drawDistance : settings.trees.drawDistance;
-        for (const model of entry.models) for (const material of model.materials) if (material.uniforms.uDrawDistance) material.uniforms.uDrawDistance.value = reachKm;
-      }
+    }
+    for (const entry of this.species.values()) {
+      for (const model of entry.models) for (const material of model.materials) if (material.uniforms.uDrawDistance) material.uniforms.uDrawDistance.value = drawDistance;
     }
     const layoutKey = this.layoutVersion;
-    const reach = Math.max(settings.trees.enabled ? settings.trees.drawDistance : 0, settings.shrubs.enabled ? settings.shrubs.drawDistance : 0);
+    // Placed only as far as the largest built plant still covers MIN_PIXELS (the same size-on-screen rule that draws it),
+    // within the shared limit: past that nothing would show, so tiles there are never placed.
+    let largestKm = 0;
+    for (const entry of this.species.values()) for (const model of entry.models) largestKm = Math.max(largestKm, (model.extent * (1 + SIZE_SPREAD)) / 1000);
+    const reach = Math.min(drawDistance, (largestKm * this.pixelsPerUnit) / MIN_PIXELS);
+    this.reachKm = reach;
     // The tiles within reach of the eye, across the ground; a tile leaves a little past it, so edges don't flicker.
     const tilesAcross = Math.max(1, Math.round(ground.chunkSize / TILE_KM));
     this.tilesAcrossNow = tilesAcross;
@@ -356,7 +394,44 @@ export class TreeScatter {
       this.changedPatches = false;
       this.drawnVersion = ground.drawnVersion;
       this.lastCheck.copy(camera.position);
-      this.recheck(camera.position, settings, ground);
+      this.recheck(camera.position, ground);
+      this.placeFireflies(ground);
+    }
+  }
+
+  // Fireflies near the eye: a copy of the individual's points per full-detail plant (few, as only near plants are full
+  // detail). Their material is the Tree view's with sizes turned from meters to the chunk's kilometers.
+  private placeFireflies(ground: RockGround | null = this.fireflyGround): void {
+    this.fireflyGround = ground;
+    this.fireflies.clear();
+    this.fireflyVersion = this.speciesVersion;
+    // A rebuilt species replaces its points: drop the copies made for the old ones.
+    for (const [source, material] of this.fireflyMaterials) if (!source.parent) { material.dispose(); this.fireflyMaterials.delete(source); }
+    for (const tile of this.tiles.values()) {
+      for (const plant of tile.plants) {
+        const model = this.species.get(plant.species)?.models[plant.individual];
+        if (!model || plant.level !== model.levels[0]) continue;
+        const source = model.trees[0].getObjectByName('fireflies') as THREE.Points | undefined;
+        if (!source) continue;
+        let material = this.fireflyMaterials.get(source);
+        if (!material) {
+          material = (source.material as THREE.ShaderMaterial).clone();
+          const from = (source.material as THREE.ShaderMaterial).uniforms;
+          material.uniforms.uColor = from.uColor; // shared, so a hue change follows
+          material.uniforms.uSize.value = from.uSize.value / 1000;
+          material.uniforms.uTreeSize.value = from.uTreeSize.value / 1000;
+          this.fireflyMaterials.set(source, material);
+        }
+        const points = new THREE.Points(source.geometry, material);
+        points.matrixAutoUpdate = false;
+        points.matrix.copy(plant.matrix);
+        // On the drawn ground, as the tree shader lifts the tree there (tree.vert.glsl): the stored height is the coarse map's.
+        const drawn = ground?.drawnAt(plant.center.x, plant.center.z) ?? null;
+        if (drawn !== null) points.matrix.elements[13] = drawn - SINK_SHARE * plant.height;
+        points.frustumCulled = false;
+        points.layers.enable(BLOOM_LAYER);
+        this.fireflies.add(points);
+      }
     }
   }
 
@@ -449,7 +524,9 @@ export class TreeScatter {
     // Each drawn level's fade (lodFade.glsl): its own threshold, the finer drawn level's above it, the band.
     const lodUniforms = (level: number): Record<string, THREE.IUniform> => {
       const finer = LODS.slice(0, level).filter((lod) => Number.isFinite(lod.minPixels)).pop();
-      return { uLodBand: { value: new THREE.Vector3(LODS[level].minPixels, finer?.minPixels ?? 0, LOD_FADE_BAND) }, uPlantExtent: { value: extent }, uPlantHeight: { value: height }, uLodPixels: this.lodPixels, uSinkShare: { value: SINK_SHARE }, uSkipSteep: { value: shrub ? 0 : 1 }, uMaxSlopeCos: { value: MAX_SLOPE_COS } };
+      // The last level (pictures) dissolves away near MIN_PIXELS instead of popping out.
+      const last = level === LODS.length - 1;
+      return { uFadeWidth: this.fadeWidth, uLodBand: { value: new THREE.Vector3(last ? MIN_PIXELS : LODS[level].minPixels, finer?.minPixels ?? 0, last ? 1 : 0) }, uPlantExtent: { value: extent }, uPlantHeight: { value: height }, uLodPixels: this.lodPixels, uSinkShare: { value: SINK_SHARE }, uSkipSteep: { value: shrub ? 0 : 1 }, uMaxSlopeCos: { value: MAX_SLOPE_COS } };
     };
     Object.assign(fullMaterials.trunk.uniforms, lodUniforms(0));
     Object.assign(fullMaterials.leaves.uniforms, lodUniforms(0));
@@ -474,6 +551,9 @@ export class TreeScatter {
     });
     // The Timing readout's parts (scene/frameProfiler.ts).
     levels.forEach((level, index) => level.meshes.forEach((mesh) => (mesh.userData.timingPart = LODS[index].impostor ? 'plant pictures' : isShrub(genes.family) ? 'shrubs (mesh)' : 'trees (mesh)')));
+    // The mesh levels draw into the chunk's glow image too (trees/treeBloom.ts): leaves their glow, trunks black so
+    // they hide glow behind them; pictures don't.
+    levels.forEach((level, index) => { if (!LODS[index].impostor) level.meshes.forEach((mesh) => mesh.layers.enable(BLOOM_LAYER)); });
     return { trees: [full, light], genes: individual, crownRadius: Math.max(size.x, size.z, 0.5) / 2, height, extent, levels, materials, impostor };
   }
 
@@ -559,7 +639,7 @@ export class TreeScatter {
   }
 
   // Each plant's level from its size on screen; a plant whose level stays the same is left untouched.
-  private recheck(eye: THREE.Vector3, settings: VegetationSettings, ground: RockGround): void {
+  private recheck(eye: THREE.Vector3, ground: RockGround): void {
     for (const tile of this.tiles.values()) {
       for (const plant of tile.plants) {
         const model = this.species.get(plant.species)?.models[plant.individual];
@@ -571,12 +651,12 @@ export class TreeScatter {
         const drawn = ground.drawnAt(plant.center.x, plant.center.z);
         this.drawnCenter.set(plant.center.x, drawn === null ? plant.center.y : drawn + plant.height / 2, plant.center.z);
         const distance = Math.max(eye.distanceTo(this.drawnCenter), 1e-6);
-        const reach = plant.shrub ? settings.shrubs.drawDistance : settings.trees.drawDistance;
+        const reach = this.reachKm;
         const pixels = (plant.extent * this.pixelsPerUnit) / distance; // as lodFade's vLodPixels
         const index = distance > reach || pixels < MIN_PIXELS ? -1 : LODS.findIndex((lod) => pixels >= lod.minPixels);
         // Inside the band past its threshold, the next drawn coarser level dissolves in under it.
         const coarser = index < 0 ? -1 : LODS.findIndex((lod, i) => i > index && lod.minPixels < LODS[index].minPixels);
-        const fading = coarser >= 0 && pixels < LODS[index].minPixels * (1 + LOD_FADE_BAND);
+        const fading = coarser >= 0 && pixels < LODS[index].minPixels * (1 + LOD_CROSS_FADE);
         this.setLevel(plant, index < 0 ? null : model.levels[index], fading ? model.levels[coarser] : null);
       }
     }
@@ -782,7 +862,7 @@ export class TreeScatter {
   // maps: the Debug view's Plant density (R trees, G shrubs) and the far tint (RGB the canopy color of what grows there,
   // A how much it covers), the ground's color past the draw distance, as engines show far forests. Rebuilt only when
   // its inputs change.
-  private density: { settings: VegetationSettings; version: number; texture: THREE.DataTexture; canopy: THREE.DataTexture } | null = null;
+  private density: { settings: string; version: number; texture: THREE.DataTexture; canopy: THREE.DataTexture } | null = null;
   // Bumped by a new read of the life grid's inputs or a species change: what the maps are built from.
   get mapVersion(): number {
     return this.inputsVersion * 100000 + this.speciesVersion;
@@ -793,7 +873,8 @@ export class TreeScatter {
   }
   densityMap(settings: VegetationSettings): THREE.DataTexture | null {
     if (!this.inputs) return null;
-    if (this.density && this.density.settings === settings && this.density.version === this.mapVersion) return this.density.texture;
+    const key = woodyKey(settings); // grass sliders are shader settings, so they never rebuild the map
+    if (this.density && this.density.settings === key && this.density.version === this.mapVersion) return this.density.texture;
     const size = 128;
     const data = new Uint8Array(size * size * 4);
     const canopyData = new Uint8Array(size * size * 4);
@@ -817,6 +898,8 @@ export class TreeScatter {
         const index = (row * size + col) * 4;
         data[index] = Math.round(trees * 255);
         data[index + 1] = Math.round(shrubs * 255);
+        // Grass (vegetation/grassField.ts) where its climate fits, thinned in the trees' shade; its Density is a uniform.
+        data[index + 2] = Math.round(fit(GRASS_RANGES) * THREE.MathUtils.lerp(GRASS_SHADE_TOLERANCE, 1, 1 - trees * FULL_COVER) * 255);
         data[index + 3] = 255;
         const shrubShare = shrubs / Math.max(trees + shrubs, 1e-6);
         mixed.copy(treeColor).lerp(shrubColor, shrubShare);
@@ -836,7 +919,7 @@ export class TreeScatter {
       return map;
     };
     const texture = made(data);
-    this.density = { settings, version: this.mapVersion, texture, canopy: made(canopyData) };
+    this.density = { settings: key, version: this.mapVersion, texture, canopy: made(canopyData) };
     return texture;
   }
 

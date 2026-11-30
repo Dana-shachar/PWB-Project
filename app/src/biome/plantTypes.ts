@@ -36,6 +36,7 @@ export interface LifeType {
   moisture: ResponseRange; // 0 dry, 1 saturated, 1.5 underwater
   sun: ResponseRange; // 0 to 1
   look: LifeLook;
+  shown?: boolean; // the header switch: hides the layer only, the grid still grows it (Dana, 2026-11-28); missing means shown
 }
 
 export type LifeTypeKey = 'algae' | 'moss';

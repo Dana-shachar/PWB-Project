@@ -13,7 +13,8 @@ uniform float uHeightBase;
 uniform float uPixelsPerUnit; // screen pixels a world unit spans at distance 1 (view height / 2 tan(fov / 2))
 uniform float uChunkSize;
 uniform vec3 uCameraPosition;
-uniform float uDrawDistance; // world units; rocks fade over its last fifth
+uniform float uDrawDistance; // world units
+uniform float uFadeWidth; // Distance fade (propSettings.ts): the share of the draw distance rocks fade over, and their size band
 attribute vec3 aRock; // per rock: hue turn and brightness (0 to 1), the ground's raw height under it
 varying vec3 vWorldPosition;
 varying vec3 vFromEye; // the point relative to the eye, built from small numbers, for the flat faces
@@ -25,8 +26,9 @@ varying vec2 vChunkUv;
 
 const float SHAPE_NOISE = 0.15; // how far noise moves a corner, as a share of the size. TUNABLE
 const float SHAPE_FREQUENCY = 1.7;
-// A rock shrinks away below this many pixels on screen, gone at half of it, so far rocks drop out unseen. TUNABLE
-const float MIN_PIXELS = 2.0;
+// A rock is gone below this many pixels on screen, shrinking away over a band above it that Distance fade widens. TUNABLE
+const float MIN_PIXELS = 4.0; // propSettings.ts MIN_SCREEN_PIXELS
+const float SIZE_FADE = 10.0; // the size band's top is MIN_PIXELS × (1 + SIZE_FADE × Distance fade); lodFade.glsl matches it
 
 void main() {
   // No noise on the flat base, so it stays flat on the ground.
@@ -54,8 +56,8 @@ void main() {
   vec3 world = center + offset;
   float size = max(length(instanceMatrix[0].xyz), max(length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)));
   float pixels = size * uPixelsPerUnit / max(distance(uCameraPosition, center), 1e-6);
-  float distanceFade = 1.0 - smoothstep(0.8 * uDrawDistance, uDrawDistance, distance(uCameraPosition, center));
-  offset *= smoothstep(0.5 * MIN_PIXELS, MIN_PIXELS, pixels) * distanceFade;
+  float distanceFade = 1.0 - smoothstep((1.0 - uFadeWidth) * uDrawDistance, uDrawDistance, distance(uCameraPosition, center));
+  offset *= smoothstep(MIN_PIXELS, MIN_PIXELS * (1.0 + SIZE_FADE * uFadeWidth), pixels) * distanceFade;
   world = center + offset;
   vFromEye = (center - uCameraPosition) + offset;
 

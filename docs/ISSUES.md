@@ -1735,6 +1735,38 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 **🟡 Fix built, not tested by Dana** · **Where:** `lifeBreakup` in `shaders/biome/lifeLayers.glsl`
 - Likely aliasing (unmeasured): the moss pattern's sharp 2 m spots are finer than a pixel further away. Built: its octaves fade by size on screen (`nyquistFade`, the terrain's band-limit, now shared in `noise.glsl`).
 
+### [B226] Grass vanished while the light changed · `blocks work`
+**✅ Fixed 2026-11-29** · **Where:** `updateLife` in `voxel/LandChunkCanvas.tsx`
+- The life grid took its sunlight from the scene's light, so every light slider regrew life, re-baked the ground and redrew the height capture, and grass hid its blades while their ground redrew. Life now takes the sun from straight above: light is look-only. Logged and confirmed by Dana.
+
+### [B227] Grass ended in a hard line along slopes · `wrong but workable`
+**✅ Fixed 2026-11-29** · **Where:** `shaders/grass/grass.vert.glsl`, the grass block in `shaders/terrain/chunk.frag.glsl`
+- A hard 50° slope cut (measured: switching it off filled the slope). Now grass thins from 35° to 60° (Unreal's slope-weighted landscape grass), its edge wanders with noise, and an Edge fade slider widens it.
+
+### [B228] Draw distance re-placed every tree on each slider tick · `wrong but workable`
+**🟡 Partly fixed** · **Where:** `TreeScatter.update` in `vegetation/treeScatter.ts`, `GroundCapture.update`
+- The draw distance was in the trees' placement key, and the far height window redrew on every change. Now trees in reach are only added or dropped, and the far window redraws only at doublings. Dana, 2026-11-29: still not fixed; not yet measured what remains.
+
+### [B229] Distance fade shrinks far objects instead of fading them · `wrong but workable`
+**🔴 Open** · **Where:** the draw-distance fade in `rock.vert.glsl`, `tree.vert.glsl`, `vegetation/impostor.ts`
+- Far rocks and plants shrink about their base over the fade band. To dissolve instead (the dither the detail levels use).
+
+### [B230] Fireflies floated above their trees and jittered · `wrong but workable`
+**✅ Fixed 2026-11-30** · **Where:** `placeFireflies` in `vegetation/treeScatter.ts`, `trees/treeLights.ts`
+- They used the coarse ground height while trees are lifted onto the drawn ground in their shader; now set on the drawn height. Their drift was rounded far from the origin; now drawn camera-relative, as the trees (`[B218]`).
+
+### [B231] The Vegetation subsection was built without approval, off the design system · `minor`
+**✅ Fixed 2026-11-29** · **Where:** `ui/Panel.tsx`, `ui/panels/BiomePanel.tsx`
+- Tree line and Shore gap moved into the Biome section, each layer's controls into its own right-panel section (Trees, Shrubs, Grass), switches in their headers.
+
+### [B232] Grass stays bright at night · `wrong but workable`
+**🔴 Open** · **Where:** `shaders/grass/grass.frag.glsl`
+- At Light intensity 0 the blade tips still read light against the dark ground (Dana, 2026-11-30). Not a glow; cause not measured yet (a suspect: the toon shade's lift, which doesn't scale with the light).
+
+### [B233] Glow halo on the chunk is too faint · `minor`
+**🔴 Open** · **Where:** `TreeBloom.setStrength` in `trees/treeBloom.ts`, `postRender` in `voxel/LandChunkCanvas.tsx`
+- Measured: the halo runs, but the strongest species glow is 0.22 (Glow times growth), so the halo is about 0.07. Dana wants it stronger; options: raise the chunk's halo strength, or species' Glow.
+
 ## 🏗️ Architecture
 
 *Structural problems, and limits tracked but not scheduled.*

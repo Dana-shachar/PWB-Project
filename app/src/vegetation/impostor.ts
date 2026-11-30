@@ -136,7 +136,8 @@ ${groundCaptureGlsl}
 uniform float uViews;
 uniform float uSize;
 uniform float uBottom;
-uniform float uDrawDistance; // world units; far plants shrink away over its last fifth, as rocks do
+uniform float uDrawDistance; // world units; far plants shrink away over its last Distance fade share, as rocks do
+uniform float uFadeWidth;
 uniform float uPlantExtent; // meters, the size placement measures on screen (treeScatter.ts recheck)
 uniform float uPlantHeight; // meters
 uniform float uLodPixels; // screen pixels per world unit at distance 1
@@ -169,7 +170,7 @@ void main() {
   float view = mod(floor(relative / TWO_PI * uViews + 0.5), uViews);
   vec3 right = vec3(toEye.z, 0.0, -toEye.x); // the capture camera's own right, so the picture isn't mirrored
   vLodPixels = uPlantExtent * scale * uLodPixels / max(distance(cameraPosition, base + vec3(0.0, 0.5 * uPlantHeight * scale, 0.0)), 1e-6);
-  scale *= 1.0 - smoothstep(0.8 * uDrawDistance, uDrawDistance, distance(cameraPosition, base));
+  scale *= 1.0 - smoothstep((1.0 - uFadeWidth) * uDrawDistance, uDrawDistance, distance(cameraPosition, base));
   vec3 world = base + right * position.x * uSize * scale + vec3(0.0, (position.y + 0.5) * uSize + uBottom, 0.0) * scale;
   vAtlasUv = vec2((view + uv.x) / uViews, uv.y);
   vWorldPosition = world;

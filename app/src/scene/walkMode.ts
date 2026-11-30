@@ -67,7 +67,7 @@ const RUN_KEYS = ['ShiftLeft', 'ShiftRight'];
 export class WalkMode {
   active = false;
   travelScale = DEFAULT_TRAVEL_SCALE;
-  speedMultiplier = 1; // the gumball's walk Speed slider, ×0.5 to ×5
+  speedMultiplier = 1; // the gumball's walk Speed slider (Gumball.tsx MIN_WALK_SPEED to MAX_WALK_SPEED)
   eyeHeightMeters = EYE_HEIGHT_METERS; // the gumball's Eye height slider, which replaces Zoom while walking
   // 0 at the start of the fly-in, 1 once arrived (and for the whole walk after).
   progress = 1;

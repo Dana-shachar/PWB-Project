@@ -34,6 +34,8 @@ uniform vec4 uAlgaeVariantBrightness;
 uniform vec4 uMossVariantHue;
 uniform vec4 uMossVariantBrightness;
 uniform float uBiomeOn;
+uniform float uAlgaeShown; // each type's header switch: 0 hides it, the grid still grows it
+uniform float uMossShown;
 // The Patches debug view (voxel/DebugViewControl.tsx): each ground patch tinted its own color.
 uniform float uPatchDebug;
 uniform sampler2D uPlantDensity; // vegetation/treeScatter.ts: R trees, G shrubs, where each can grow (0 to 1)
@@ -41,6 +43,20 @@ uniform float uDensityDebug; // the Debug view's Plant density: green where tree
 uniform sampler2D uCanopyMap; // vegetation/treeScatter.ts: RGB the canopy color of what grows there, A its cover
 uniform vec4 uPlantZones; // vegetationSettings.ts zoneShare: x tree line, y its fade width, z and w the shore fade
 uniform vec2 uCanopyFade; // km from the eye: the far tint fades in from x to y, as the drawn trees fade out
+// Grass on the ground (Ghost of Tsushima's far LOD texture on the terrain; Quick_Grass's terrain under its blades): the
+// ground takes the grass color where it grows, under the blades and fully past them. uGrassMap is treeScatter.ts's density map (B), its edges as grass.vert.glsl's GRASS_EDGE_LOW and HIGH.
+uniform sampler2D uGrassMap;
+uniform vec3 uGrassTint; // the shade between blades
+uniform vec3 uGrassTip; // the lit tips, what a field shows from afar
+uniform vec3 uGrassTipB;
+uniform vec3 uGrassTintB; // the second hue, mixed by the same patches as the blades (grass.vert.glsl HUE_PATCH_METERS)
+uniform vec2 uGrassFade; // km from the eye: in from x to y, as the blades shrink away
+uniform float uGrassAmount; // Grass Density, 0 with grass off
+uniform float uGrassEdgeFade; // grass.vert.glsl's uEdgeFade
+uniform vec2 uGrassSlopeCos; // grass.vert.glsl's uSlopeCos: gone at x, full at y
+const float GRASS_TINT = 0.9; // how much the grass color covers the ground where grass fully covers it, far away. TUNABLE
+const float FAR_TIP_SHARE = 0.6; // from afar the field shows mostly its tips over some shade. TUNABLE
+const float GRASS_UNDER = 1.0; // and under the blades, so no bare ground shows between them (Tsushima, Quick_Grass). TUNABLE
 const float CANOPY_TINT = 0.8; // how much the far tint covers the ground where plants fully cover it. TUNABLE
 uniform vec3 uPatchColor;
 // The patch's ground color, baked once per change (ChunkPatchRenderer bakeColor), as runtime virtual textures cache a
@@ -328,6 +344,7 @@ void main() {
   }
 
   // Never fully opaque, so the ground's color texture always shows through. Inferred, TUNABLE.
+  algaeCover *= uAlgaeShown;
   surfaceColor = mix(surfaceColor, lifeTint(surfaceColor, algaeColor, algaeBrightness), algaeCover * LIFE_MAX_COVER);
   shine = mix(1.0, uAlgaeVelvet.w, algaeCover);
 #ifdef BAKE_COLOR
@@ -340,7 +357,7 @@ void main() {
 #endif
 #endif
   // Moss over the ground, drawn live in both paths: its breakup is a pattern of meters, finer than the bake.
-  if (uBiomeOn > 0.5 && vIsTopSurface > 0.5) {
+  if (uBiomeOn > 0.5 && uMossShown > 0.5 && vIsTopSurface > 0.5) {
     vec3 mossColor;
     float mossDetail = lifeBreakup(vWorldPosition.xz * 1000.0, uMossShade.z); // chunk-local meters: large-scale breakup of its areas
     float mossCover = lifeLayer(mossAmount, dot(rockNormal, up), mossDetail, mossSuitability, uMossHue + vec4(mossHueTurn, 0.0, 0.0, 0.0), uMossShade, uMossMask, mossColor);
@@ -348,6 +365,18 @@ void main() {
     shine *= mix(1.0, uMossVelvet.w, mossCover);
   }
   // The land's wall always runs from the base up to the ground; water sits on top of it (chunkWaterWall.frag.glsl).
+  if (uGrassAmount > 0.0 && vIsTopSurface > 0.5) {
+    vec2 grassUv = vWorldPosition.xz / uChunkSize + 0.5;
+    // As the blades' edge (grass.vert.glsl GRASS_EDGE_LOW, EDGE_BAND, EDGE_NOISE): the same noise and band, so blades
+    // never stand on bare ground at the edge.
+    float grassSuits = texture2D(uGrassMap, grassUv).b * plantZoneShare(elevationRaw, grassUv) * smoothstep(uGrassSlopeCos.x, uGrassSlopeCos.y, dot(rockNormal, up));
+    grassSuits += 0.12 * clamp(perlinNoise(vWorldPosition.xz * 1000.0 / 6.0, 3.0) * 1.4, -1.0, 1.0);
+    float grassCover = smoothstep(0.2 - 0.5 * uGrassEdgeFade, 0.2 + 0.5 * uGrassEdgeFade, grassSuits) * uGrassAmount;
+    float far = smoothstep(uGrassFade.x, uGrassFade.y, distance(uCameraPosition, vWorldPosition));
+    float hueMix = clamp(0.5 + 1.2 * perlinNoise(vWorldPosition.xz * 1000.0 / 25.0, 0.0), 0.0, 1.0);
+    vec3 grassColor = mix(mix(uGrassTint, uGrassTintB, hueMix), mix(uGrassTip, uGrassTipB, hueMix), far * FAR_TIP_SHARE);
+    surfaceColor = mix(surfaceColor, grassColor, grassCover * mix(GRASS_UNDER, 1.0, far) * GRASS_TINT);
+  }
   // Far forests (as engines show them past the trees' draw distance): the ground takes the canopy color where plants grow.
   if (uCanopyFade.y > 0.0 && vIsTopSurface > 0.5) { // the ground only: walls repeat the top edge's uv down
     vec2 canopyUv = vWorldPosition.xz / uChunkSize + 0.5; // chunk uv, as placement and the life grid

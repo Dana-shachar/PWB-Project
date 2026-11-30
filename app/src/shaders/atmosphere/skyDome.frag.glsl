@@ -11,6 +11,7 @@ uniform float uRadius;
 uniform vec3 uSunDirection;
 uniform float uAmbient; // the Scene lighting, for the moon
 uniform float uLightIntensity;
+uniform float uSkyLight; // the sky's brightness from the key light (atmosphereSettings.ts skyBrightness); moons keep theirs
 uniform float uDiffuseWrap;
 uniform float uMoonEnabled;
 // Up to five moons, in draw order (smallest first); each surface is a globe-style height map (R).
@@ -192,6 +193,7 @@ void main() {
   // Sun: a wide soft halo, stronger and wider with Glow, and a small bright core.
   float sun = max(dot(dir, normalize(uSunDirection)), 0.0);
   sky += vec3(1.0, 0.96, 0.88) * (pow(sun, 12.0 / (1.0 + uGlow)) * 0.3 * (1.0 + uGlow) + smoothstep(0.9993, 0.9998, sun));
+  sky *= uSkyLight; // a dim sun dims the sky, the sun's halo with it
 
   if (uMoonEnabled > 0.5) {
     for (int i = 0; i < MAX_MOON_SLOTS; i++) {
@@ -221,7 +223,7 @@ void main() {
     }
     vec3 baseColor = mix(uCloudColor, uCloudColor2, 0.5 + 0.5 * sin(toneUv.x + toneUv.y));
     vec3 lit = mix(baseColor * 0.6, baseColor, clamp(0.5 + 0.5 * exp(-thickness), 0.0, 1.0)) * (0.85 + 0.15 * sun);
-    sky = mix(sky, lit, cloud * 0.9);
+    sky = mix(sky, lit * uSkyLight, cloud * 0.9);
   }
   gl_FragColor = vec4(sky, 1.0);
 }

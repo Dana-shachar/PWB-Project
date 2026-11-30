@@ -14,7 +14,7 @@ uniform float uLeafSize; // longer, slower swings for bigger leaves (Zioma: heav
 uniform float uHighWind; // 0 up to force 8, rising smoothly to 1 at force 20: the high-wind protections blend in
 uniform float uMaxLean; // the most the tip may move once the protections are on, as a share of the tree's height
 uniform float uTreeSize; // the tree's bounding radius
-uniform float uDrawDistance; // chunk trees: world units; they fade over its last fifth
+uniform float uDrawDistance; // chunk trees: world units; they fade over its last Distance fade share
 uniform float uDetailNear; // camera distance in tree sizes: leaf flutter in full nearer, none past far (small motion
 uniform float uDetailFar; // reads only up close; the whole-tree sway shows from afar)
 attribute float aShade;
@@ -32,6 +32,7 @@ uniform float uLodPixels; // screen pixels per world unit at distance 1
 uniform float uSinkShare; // placement sinks a plant by this share of its height (treeScatter.ts SINK_SHARE)
 uniform float uSkipSteep; // 1 for trees, which skip ground steeper than uMaxSlopeCos; shrubs grow on cliffs
 uniform float uMaxSlopeCos;
+uniform float uFadeWidth; // propSettings.ts fadeWidth
 varying float vLodPixels;
 #endif
 
@@ -131,7 +132,7 @@ void main() {
       if (ground.aboveWater < 0.0 || (uSkipSteep > 0.5 && ground.normal.y < uMaxSlopeCos)) keep = 0.0;
     }
     vLodPixels = uPlantExtent * plantScale * uLodPixels / max(distance(cameraPosition, treeBase + vec3(0.0, 0.5 * uPlantHeight * plantScale, 0.0)), 1e-6);
-    float shown = keep * (1.0 - smoothstep(0.8 * uDrawDistance, uDrawDistance, distance(cameraPosition, treeBase)));
+    float shown = keep * (1.0 - smoothstep((1.0 - uFadeWidth) * uDrawDistance, uDrawDistance, distance(cameraPosition, treeBase)));
     world.xyz = treeBase + (world.xyz - treeBase) * shown;
     offset *= shown;
   #endif

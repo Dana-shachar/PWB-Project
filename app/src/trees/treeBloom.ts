@@ -16,6 +16,7 @@ export class TreeBloom {
   private pass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0, BLOOM_RADIUS, 0);
   private layer = new THREE.Layers();
   private saved = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  private hidden: THREE.Object3D[] = []; // layerOnly: objects hidden for the glow pass
   private quad = new FullScreenQuad(
     new THREE.ShaderMaterial({
       uniforms: { tBloom: { value: null } },
@@ -39,7 +40,9 @@ export class TreeBloom {
     this.strength = glow * BLOOM_STRENGTH;
   }
 
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, left: number, bottom: number, width: number, height: number) {
+  // layerOnly (the chunk): only objects on the bloom layer draw into the glow image, so the whole scene isn't drawn a
+  // second time; the ground then doesn't hide a glow behind a hill (accepted, glow and fireflies show only up close).
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, left: number, bottom: number, width: number, height: number, layerOnly = false) {
     if (this.strength <= 0) return;
     const ratio = renderer.getPixelRatio() * BLOOM_SCALE;
     const pixelWidth = Math.max(1, Math.round(width * ratio));
@@ -53,12 +56,25 @@ export class TreeBloom {
     // Glow-only image: meshes off the layer turn black (they still hide what's behind them), leaves draw emission only.
     const background = scene.background;
     scene.background = null;
+    // layerOnly hides what isn't on the glow layer for this pass (the camera's layers stay, or the lights drop out of the
+    // render state and the next shadow pass breaks), and the shadow map doesn't update here.
+    const shadowUpdate = { auto: renderer.shadowMap.autoUpdate, needs: renderer.shadowMap.needsUpdate };
+    if (layerOnly) {
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = false;
+    }
     scene.traverse((object) => {
+      const drawable = object instanceof THREE.Mesh || object instanceof THREE.Points || object instanceof THREE.Line;
+      if (layerOnly && drawable && object.visible && !object.layers.test(this.layer)) {
+        object.visible = false;
+        this.hidden.push(object);
+        return;
+      }
       if (!(object instanceof THREE.Mesh)) return;
       if (object.layers.test(this.layer)) {
         const uniforms = (object.material as THREE.ShaderMaterial).uniforms;
         if (uniforms?.uBloomPass) uniforms.uBloomPass.value = 1;
-      } else {
+      } else if (!layerOnly) {
         this.saved.set(object, object.material);
         object.material = blackMaterial;
       }
@@ -70,6 +86,10 @@ export class TreeBloom {
     renderer.setScissorTest(false);
     renderer.clear();
     renderer.render(scene, camera);
+    for (const object of this.hidden) object.visible = true;
+    this.hidden.length = 0;
+    renderer.shadowMap.autoUpdate = shadowUpdate.auto;
+    renderer.shadowMap.needsUpdate = shadowUpdate.needs;
     this.saved.forEach((material, mesh) => (mesh.material = material));
     this.saved.clear();
     scene.traverse((object) => {

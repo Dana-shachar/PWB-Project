@@ -22,6 +22,8 @@ import { patchCenterDirection, type TerrainPatch } from '../planet/patch';
 import { LifeGrid } from '../biome/lifeGrid';
 import { RockScatter, type RockGround } from '../props/rockScatter';
 import { TreeScatter } from '../vegetation/treeScatter';
+import { GrassField } from '../vegetation/grassField';
+import { TreeBloom } from '../trees/treeBloom';
 import { frameProfiler } from '../scene/frameProfiler';
 import { LIFE_GRID_SIZE } from '../biome/lifeGrid';
 import type { PropSettings } from '../props/propSettings';
@@ -40,7 +42,7 @@ import { createChunkWater, setChunkWaterLight, setChunkWaterSky, setChunkWaterTi
 import { tideHeight } from '../atmosphere/tides';
 import { WATER_SKY_COLOR, type RockSettings, type WaterSettings } from '../planet/planetControls';
 import { applyRockUniforms, createRockUniforms } from '../planet/planetPatchMesh';
-import type { AtmosphereSettings } from '../atmosphere/atmosphereSettings';
+import { skyBrightness, type AtmosphereSettings } from '../atmosphere/atmosphereSettings';
 import { fillColorFor } from '../scene/fillLight';
 import { createSkyDome, setSkyDomeLight, setSkyDomeMoonTexture, updateSkyDome, updateSkyDomeFrame, type SkyDome } from '../atmosphere/skyDome';
 import { HeightmapPipeline } from '../map/heightmap';
@@ -527,6 +529,15 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
         uPlantDensity: { value: null },
         uCanopyMap: { value: null },
         uCanopyFade: { value: new THREE.Vector2(0, 0) },
+        uGrassMap: { value: null },
+        uGrassTint: { value: new THREE.Color() },
+        uGrassTintB: { value: new THREE.Color() },
+        uGrassTip: { value: new THREE.Color() },
+        uGrassTipB: { value: new THREE.Color() },
+        uGrassFade: { value: new THREE.Vector2(0, 0) },
+        uGrassAmount: { value: 0 },
+        uGrassSlopeCos: { value: new THREE.Vector2(1, 1) },
+        uGrassEdgeFade: { value: 0.08 },
         uDensityDebug: { value: 0 },
         uPlantZones: { value: new THREE.Vector4(0.85, 0.12, 0.0018, 0.006) },
         // The drawn ground's height for what stands on it (voxel/groundCapture.ts).
@@ -547,6 +558,8 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
         uMossVariantBrightness: { value: new THREE.Vector4() },
         uBiomeOn: { value: 0 },
         uAlgaeHue: { value: new THREE.Vector4() },
+        uAlgaeShown: { value: 1 },
+        uMossShown: { value: 1 },
         uAlgaeShade: { value: new THREE.Vector4() },
         uAlgaeMask: { value: new THREE.Vector4() },
         uAlgaeVelvet: { value: new THREE.Vector4() },
@@ -645,11 +658,14 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       material.uniforms.uLifeShore.value = lifeGrid.shore;
       material.uniforms.uShoreReach.value = biome.shoreReach;
       material.uniforms.uBiomeOn.value = biome.enabled ? 1 : 0;
+      material.uniforms.uAlgaeShown.value = biome.algae.shown === false ? 0 : 1; // look only: re-bakes the ground's colors, never regrows
+      material.uniforms.uMossShown.value = biome.moss.shown === false ? 0 : 1;
       const lifeRenderer = sharedRendererRef.current.renderer;
       const heightTexture = material.uniforms.uChunkHeightMap.value as THREE.Texture | null;
       if (!biome.enabled || !lifeRenderer || !heightTexture) return;
-      // A light that follows the camera would regrow life on every turn, so life then takes the sun from straight above.
-      const sun = settings.lightFollowsCamera ? upSun : (material.uniforms.uLightDirection.value as THREE.Vector3);
+      // Life takes its sunlight from straight above, never the scene's light: light is look-only, so moving it never regrows
+      // life or re-bakes the ground (ecosystem models use a place's average sunlight, not the time of day; Dana, 2026-11-29).
+      const sun = upSun;
       const atmosphere = settings.atmosphere;
       const growth = [biome.years, settings.lifeYear, biome.growthRate, biome.deathRate, biome.algae.temperature, biome.algae.moisture, biome.algae.sun, biome.moss.temperature, biome.moss.moisture, biome.moss.sun, biome.evolve, biome.seed, biome.mutationRate, biome.shoreReach];
       const key = JSON.stringify([heightTexture.uuid, heightTexture.version, chunkLakes.texture.version, material.uniforms.uSeaLevel.value, material.uniforms.uMaxHeight.value, material.uniforms.uChunkSize.value, material.uniforms.uShadowsEnabled.value, atmosphere.temperature, atmosphere.rainfall, atmosphere.liquid, atmosphere.peakCooling, atmosphere.poleCooling, material.uniforms.uElevationMin.value, material.uniforms.uElevationMax.value, sun.toArray().map((value) => value.toFixed(3)), growth]);
@@ -694,8 +710,10 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     rockScatter.group.visible = false;
     // Trees and shrubs (vegetation/treeScatter.ts), per shown ground patch, from the life grid's inputs.
     const treeScatter = new TreeScatter(material.uniforms);
-    const plantMapsFor: { settings: unknown; enabled: boolean; debug: string; version: number } = { settings: null, enabled: false, debug: '', version: -1 };
+    const plantMapsFor: { settings: unknown; reach: number; enabled: boolean; debug: string; version: number } = { settings: null, reach: -1, enabled: false, debug: '', version: -1 };
     treeScatter.group.visible = false;
+    // Grass blades near the camera (vegetation/grassField.ts), from the same density map as the trees.
+    const grassField = new GrassField(material.uniforms);
     // The rocks' sun shadows: three.js's shadow map from a light along the scene's sun, its box following the eye and
     // snapped to whole shadow texels so the shadows don't shimmer as you move (stable shadow maps). Only rocks cast.
     const sunShadow = new THREE.DirectionalLight(0xffffff, 0); // casts only; our shaders do their own lighting
@@ -744,11 +762,10 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       const shownPatches = patchRenderer.shownPatches();
       // Only the ground's changed areas are redrawn into the capture; taken every frame so they never pile up.
       const changedAreas = patchRenderer.takeChangedAreas();
-      const vegetation = settings.biome.vegetation;
       const uniforms = material.uniforms;
       groundCapture.update(rockRenderer, patchRenderer, {
         eye: walkMode.active ? walkMode.captureEye() : perspectiveCamera.position,
-        reachKm: Math.max(settings.propSettings.drawDistance, vegetation.trees.drawDistance, vegetation.shrubs.drawDistance),
+        reachKm: settings.propSettings.drawDistance,
         topY: (Math.max(uniforms.uElevationMax.value as number, 0) + (uniforms.uHeightBase.value as number) + 1) * (uniforms.uMaxHeight.value as number) + 1,
         bottomY: -1,
         chunkSize: uniforms.uChunkSize.value as number,
@@ -776,15 +793,21 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       rockScatter.update(rockRenderer, shownPatches, ground, perspectiveCamera, viewHeight, settings.propSettings);
       // Trees grow from the life grid, so they show only with the Biome on.
       if (settings.biome.enabled) {
-        treeScatter.update(rockRenderer, ground, perspectiveCamera, viewHeight, settings.biome.vegetation, settings.biome.treeSpecies, settings.landColor, lifeGrid, LIFE_GRID_SIZE, frameSeconds, atmosphereRef.current.wind);
+        treeScatter.update(rockRenderer, ground, perspectiveCamera, viewHeight, settings.biome.vegetation, settings.biome.treeSpecies, settings.landColor, lifeGrid, LIFE_GRID_SIZE, frameSeconds, atmosphereRef.current.wind, settings.propSettings.fadeWidth, settings.propSettings.drawDistance);
       }
+      const grass = settings.biome.vegetation.grass;
+      const grassMap = settings.biome.enabled && grass.enabled ? treeScatter.densityMap(settings.biome.vegetation) : null;
+      grassField.update(perspectiveCamera, ground, grass, grassMap, settings.landColor, settings.biome.treeSpecies, frameSeconds, atmosphereRef.current.wind);
+      grassField.setFadeWidth(settings.propSettings.fadeWidth);
+      grassField.applyFarTint(material.uniforms, grassMap, grass); // past the blades, the grass color on the ground
     }
     const patchRenderer = new ChunkPatchRenderer(material, groundCaptureFragmentGlsl);
     const groundCapture = new GroundCapture(material.uniforms);
     patchRenderer.group.visible = false;
     scene.add(patchRenderer.group);
     scene.add(rockScatter.group);
-    scene.add(treeScatter.group);
+    scene.add(treeScatter.group, treeScatter.fireflies);
+    scene.add(grassField.group);
     patchRendererRef.current = patchRenderer;
     const water = createChunkWater();
     const chunkLakes = new ChunkLakes();
@@ -878,6 +901,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       updateChunkWaterFrame(water, perspectiveCamera.position, deltaSeconds, viewportElement!.clientWidth * window.devicePixelRatio);
       rockScatter.group.visible = patchRenderer.group.visible && patchSettingsRef.current.propSettings.enabled;
       treeScatter.group.visible = patchRenderer.group.visible && patchSettingsRef.current.biome.enabled;
+      if (!patchRenderer.group.visible || !patchSettingsRef.current.biome.enabled) grassField.group.visible = false;
       if (!patchRenderer.group.visible) {
         water.mesh.visible = waterWantedRef.current;
         return;
@@ -886,14 +910,14 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       // The plant maps (density view, far tint) update only when what they're built from changes: the Vegetation
       // settings (a new object on any edit), the Biome switch, the debug view, or new inputs or species.
       const vegetation = settings.biome.vegetation;
-      if (vegetation !== plantMapsFor.settings || settings.biome.enabled !== plantMapsFor.enabled || debugViewRef.current !== plantMapsFor.debug || treeScatter.mapVersion !== plantMapsFor.version) {
-        Object.assign(plantMapsFor, { settings: vegetation, enabled: settings.biome.enabled, debug: debugViewRef.current, version: treeScatter.mapVersion });
+      if (vegetation !== plantMapsFor.settings || treeScatter.visibleReachKm !== plantMapsFor.reach || settings.biome.enabled !== plantMapsFor.enabled || debugViewRef.current !== plantMapsFor.debug || treeScatter.mapVersion !== plantMapsFor.version) {
+        Object.assign(plantMapsFor, { reach: treeScatter.visibleReachKm, settings: vegetation, enabled: settings.biome.enabled, debug: debugViewRef.current, version: treeScatter.mapVersion });
         if (debugViewRef.current === 'density') material.uniforms.uPlantDensity.value = treeScatter.densityMap(vegetation);
         // The far tint, the last step of the detail chain: in from where the trees end (their draw distance, the
         // impostors' reach) to half again past it, off with the Biome or the trees. Fade span inferred, TUNABLE.
         const canopyMap = settings.biome.enabled && vegetation.trees.enabled ? treeScatter.canopyMap(vegetation) : null;
         material.uniforms.uCanopyMap.value = canopyMap;
-        (material.uniforms.uCanopyFade.value as THREE.Vector2).set(vegetation.trees.drawDistance, canopyMap ? vegetation.trees.drawDistance * 1.5 : 0);
+        (material.uniforms.uCanopyFade.value as THREE.Vector2).set(treeScatter.visibleReachKm, canopyMap ? treeScatter.visibleReachKm * 1.5 : 0); // from where plants stop showing
         (material.uniforms.uPlantZones.value as THREE.Vector4).set(vegetation.treeLine, PEAK_FADE_WIDTH, vegetation.shoreGap * SHORE_FADE_START, vegetation.shoreGap);
       }
       updateLife(settings);
@@ -935,7 +959,13 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       material.uniforms.uLakeCells.value = chunkLakes.texture.image.width;
     }
     // The walk map's image straight from its render target onto the canvas, under the map's box (voxel/chunkMap.ts).
-    const postRender = (renderer: THREE.WebGLRenderer) => {
+    // The trees' glow halo on the chunk, as in the Tree view (trees/treeBloom.ts), drawing only the bloom layer.
+    const treeBloom = new TreeBloom();
+    const postRender = (renderer: THREE.WebGLRenderer, left: number, bottom: number, width: number, height: number) => {
+      if (treeScatter.group.visible) {
+        treeBloom.setStrength(treeScatter.glow);
+        treeBloom.render(renderer, scene, perspectiveCamera, left, bottom, width, height, true);
+      }
       if (!walkMode.active || !walkMapElement || walkMapElement.style.display === 'none') return;
       const box = walkMapElement.getBoundingClientRect();
       const canvasBox = renderer.domElement.getBoundingClientRect();
@@ -956,6 +986,8 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       lifeGrid.dispose();
       rockScatter.dispose();
       treeScatter.dispose();
+      treeBloom.dispose();
+      grassField.dispose();
       walkMap.dispose();
       walkMode.dispose();
       orbitControls.dispose();
@@ -1010,8 +1042,8 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
   useEffect(() => {
     const material = materialRef.current;
     if (!material) return;
-    (material.uniforms.uFillColor.value as THREE.Color).copy(fillColorFor(atmosphere.enabled, atmosphere.zenithColor, shadowHue));
-  }, [atmosphere.enabled, atmosphere.zenithColor, shadowHue]);
+    (material.uniforms.uFillColor.value as THREE.Color).copy(fillColorFor(atmosphere.enabled, atmosphere.zenithColor, shadowHue)).multiplyScalar(skyBrightness(lightIntensity)); // the sky's light dims with it
+  }, [atmosphere.enabled, atmosphere.zenithColor, shadowHue, lightIntensity]);
 
   // Life's looks (biome/plantTypes.ts): colors and pattern change without regrowing it.
   useEffect(() => {
@@ -1134,13 +1166,17 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     if (skyRef.current) updateSkyDome(skyRef.current, atmosphere);
     const material = materialRef.current;
     if (material) {
-      (material.uniforms.uHazeColor.value as THREE.Color).set(atmosphere.horizonColor);
-      (material.uniforms.uHazeSkyColor.value as THREE.Color).set(atmosphere.zenithColor);
+      // Haze dims with the sky (atmosphereSettings.ts skyBrightness), so far hills darken at night too.
+      const skyLight = skyBrightness(lightIntensity);
+      (material.uniforms.uHazeColor.value as THREE.Color).set(atmosphere.horizonColor).multiplyScalar(skyLight);
+      (material.uniforms.uHazeSkyColor.value as THREE.Color).set(atmosphere.zenithColor).multiplyScalar(skyLight);
       material.uniforms.uHazeDensity.value = hazeDensity;
       material.uniforms.uHazeLayers.value = atmosphere.hazeLayers;
     }
-    if (waterRef.current) setChunkWaterSky(waterRef.current, atmosphere.enabled ? atmosphere.horizonColor : WATER_SKY_COLOR, atmosphere.horizonColor, atmosphere.zenithColor, hazeDensity, atmosphere.hazeLayers);
-  }, [atmosphere, chunkSize]);
+    // The water reflects and hazes toward the same dimmed sky.
+    const dim = (color: string) => '#' + new THREE.Color(color).multiplyScalar(skyBrightness(lightIntensity)).getHexString();
+    if (waterRef.current) setChunkWaterSky(waterRef.current, dim(atmosphere.enabled ? atmosphere.horizonColor : WATER_SKY_COLOR), dim(atmosphere.horizonColor), dim(atmosphere.zenithColor), hazeDensity, atmosphere.hazeLayers);
+  }, [atmosphere, chunkSize, lightIntensity]);
 
   // Tides: the moon's size sets how far the water rises and falls (atmosphere/tides.ts). Walk mode reads the water's
   // live height, so a rising tide pushes the walker to the nearest dry ground.

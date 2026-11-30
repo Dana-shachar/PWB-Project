@@ -87,6 +87,7 @@ const MATERIALS = [
   { name: 'life inputs (biome/lifeGrid.ts)', vertex: ['heightmap/heightmapBrush.vert.glsl'], fragment: ['terrain/terrain.glsl', 'biome/lifeInputs.frag.glsl'] },
   { name: 'tree (trees/treeLook.ts)', vertex: ['trees/tree.vert.glsl'], fragment: ['terrain/terrain.glsl', 'terrain/landLayers.glsl', 'trees/tree.frag.glsl'] },
   { name: 'chunk tree (trees/treeLook.ts chunkTreeMaterial)', instanced: true, defines: '#define CHUNK_TREE\n', vertex: ['terrain/groundCapture.glsl', 'trees/tree.vert.glsl'], fragment: ['terrain/terrain.glsl', 'terrain/landLayers.glsl', 'atmosphere/haze.glsl', 'trees/lodFade.glsl', 'trees/tree.frag.glsl'] },
+  { name: 'grass (vegetation/grassField.ts)', instanced: true, vertex: ['heightmap/noise.glsl', 'terrain/groundCapture.glsl', 'grass/grass.vert.glsl'], fragment: ['terrain/terrain.glsl', 'terrain/landLayers.glsl', 'atmosphere/haze.glsl', 'grass/grass.frag.glsl'] },
   { name: 'life step (biome/lifeGrid.ts)', vertex: ['heightmap/heightmapBrush.vert.glsl'], fragment: ['biome/lifeStep.frag.glsl'] },
   { name: 'life sum (biome/lifeGrid.ts)', vertex: ['heightmap/heightmapBrush.vert.glsl'], fragment: ['biome/lifeSum.frag.glsl'] },
   { name: 'life shore (biome/lifeGrid.ts)', vertex: ['heightmap/heightmapBrush.vert.glsl'], fragment: ['biome/lifeShore.frag.glsl'] },

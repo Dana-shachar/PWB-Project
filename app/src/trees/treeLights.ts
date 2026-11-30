@@ -10,11 +10,11 @@ import { seededRandom } from './leafParts';
 const DRIFT = 0.6; // how far each drifts from its spot, as a share of leaf size
 const POINT_SIZE = 0.35; // world size, as a share of leaf size, for a firefly of size 1
 const HUE_SPREAD = 20; // each firefly turns the light's hue by up to ± this many degrees
-const RATE_MIN = 0.6; // pulse speeds, radians per second: each its own
-const RATE_MAX = 2.2;
+const RATE_MIN = 1.2; // pulse speeds, radians per second: each its own (doubled, Dana 2026-11-30: too slow)
+const RATE_MAX = 4.4;
 const OUTSIDE_SHARE = 0.67; // share floating just outside the canopy; the rest glint among the leaves. TUNABLE
-const SHELL_MIN = 0.85; // outside ones sit this many canopy radii from its center, up to SHELL_MAX. TUNABLE
-const SHELL_MAX = 1.1;
+const SHELL_MIN = 0.6; // outside ones sit this many canopy radii from its center, up to SHELL_MAX (Dana: closer to their plant). TUNABLE
+const SHELL_MAX = 0.95;
 
 const vertexShader = `
 uniform float uTime;
@@ -32,9 +32,10 @@ varying float vNear;
 varying float vHue;
 void main() {
   float phase = aSeed * 6.2832;
-  vec3 drift = vec3(sin(uTime * 0.37 + phase), sin(uTime * 0.29 + phase * 1.7) * 0.6, cos(uTime * 0.31 + phase * 2.3));
-  vec4 world = modelMatrix * vec4(position + drift * uDrift, 1.0);
-  vec4 view = viewMatrix * world;
+  vec3 drift = vec3(sin(uTime * 0.74 + phase), sin(uTime * 0.58 + phase * 1.7) * 0.6, cos(uTime * 0.62 + phase * 2.3)); // twice the first build's speed
+  // Camera-relative (modelViewMatrix is built in double precision on the CPU), as the trees ([B218]): through world
+  // positions hundreds of km out, the small drift was rounded into jumps on the chunk.
+  vec4 view = modelViewMatrix * vec4(position + drift * uDrift, 1.0);
   gl_Position = projectionMatrix * view;
   // The pulse is the opacity: each fades from faint to full at its own speed, dim more often than bright.
   float wave = 0.5 + 0.5 * sin(uTime * aRate + phase * 3.0);

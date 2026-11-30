@@ -1,5 +1,7 @@
 import { Fragment } from 'react';
 import { Accordion, DualHueSlider, EditableText, HueSlider, IconButton, LockButton, Select, Slider } from '../UIElements';
+import type { GrassSettings } from '../../vegetation/vegetationSettings';
+import { BASE_LIGHTNESS, TIP_LIGHTNESS, grassColor, plantsHue } from '../../vegetation/grassColors';
 import { FIREFLIES_MAX, HUE_RANGE_MAX, randomTreeGenes, varyTreeGenes, NO_LOCKS, SHAPE_GENE_RANGES, DEFAULT_TREE_GENES, isShrub, SHRUB_FAMILY_OPTIONS, TREE_FAMILIES, TREE_FAMILY_OPTIONS, treeColors, type GeneGroup, type NumericShapeGene, type TreeFamily, type TreeGenes, type TreeSpecies } from '../../trees/treeGenes';
 import { LEAF_PART_OPTIONS, type LeafPart } from '../../trees/leafParts';
 import { HARMONY_RULES, harmonyFor } from '../../atmosphere/moonTexture';
@@ -39,7 +41,6 @@ export function BiomePanel({ biome, onBiomeChange, colorStops }: BiomePanelProps
       <div className="panel-section">
       <Accordion
         title="Evolution"
-        defaultOpen
         headerSwitch={{ value: biome.evolve, onChange: (evolve) => onBiomeChange({ evolve }), label: 'Evolution on or off' }}
       >
         <Slider
@@ -81,7 +82,7 @@ export function BiomePanel({ biome, onBiomeChange, colorStops }: BiomePanelProps
         return (
           <Fragment key={key}>
           <div className="panel-section">
-          <Accordion title={LIFE_LABELS[key]} defaultOpen>
+          <Accordion title={LIFE_LABELS[key]} headerSwitch={{ value: type.shown !== false, onChange: (shown) => update(key, { shown }), label: `${LIFE_LABELS[key]} on or off` }}>
             <DualHueSlider
               label="Hue"
               value={look.hueTurn}
@@ -168,6 +169,10 @@ export function BiomePanel({ biome, onBiomeChange, colorStops }: BiomePanelProps
         );
       })}
       <div className="panel-section">
+        <GrassSection biome={biome} onBiomeChange={onBiomeChange} land={land} />
+      </div>
+      <div className="panel-section-divider panel-section-divider--spaced" />
+      <div className="panel-section">
         <SpeciesSection kind="tree" biome={biome} onBiomeChange={onBiomeChange} land={land} />
       </div>
       <div className="panel-section-divider panel-section-divider--spaced" />
@@ -206,6 +211,16 @@ function SpeciesSection({ kind, biome, onBiomeChange, land }: { kind: keyof type
     const sameKind = next.find((each) => isShrub(each.genes.family) === (kind === 'shrub'));
     setSpecies(next, id === picked ? (sameKind ?? next[0]).id : picked);
   };
+  // The layer's own controls (vegetation/treeScatter.ts), its untitled first group; its switch is the header's.
+  const layerKey = kind === 'shrub' ? 'shrubs' : 'trees';
+  const layer = biome.vegetation[layerKey];
+  const setLayer = (changes: Partial<typeof layer>) => onBiomeChange({ vegetation: { ...biome.vegetation, [layerKey]: { ...layer, ...changes } } });
+  const headerSwitch = { value: layer.enabled, onChange: (enabled: boolean) => setLayer({ enabled }), label: `${text.title} on or off` };
+  const layerControls = (
+    <>
+      <Slider label="Density" value={layer.density} onChange={(density) => setLayer({ density })} min={0} max={1} step={0.01} precision={2} disabled={!layer.enabled} description={`How much of the ground ${layerKey} cover where they thrive. 1 is a closed canopy.`} />
+    </>
+  );
   const addButton = (
     <div className="panel-btn-row">
       <button type="button" className="noise-add-layer-btn ui-tooltip-anchor" onClick={addSpecies}>
@@ -216,7 +231,9 @@ function SpeciesSection({ kind, biome, onBiomeChange, land }: { kind: keyof type
   );
   if (!selected) {
     return (
-      <Accordion title={text.title} description={text.description}>
+      <Accordion title={text.title} description={text.description} headerSwitch={headerSwitch}>
+        {layerControls}
+        <div className="panel-section-divider panel-section-divider--part" />
         {addButton}
       </Accordion>
     );
@@ -250,7 +267,9 @@ function SpeciesSection({ kind, biome, onBiomeChange, land }: { kind: keyof type
   );
   const trunkTurn = genes.hueTurn + genes.trunkOffset;
   return (
-    <Accordion title={text.title} defaultOpen={kind === 'tree'} description={text.description}>
+    <Accordion title={text.title} description={text.description} headerSwitch={headerSwitch}>
+      {layerControls}
+      <div className="panel-section-divider panel-section-divider--part" />
       <div className="panel-section-title-row panel-section-title-row--actions">
         <span className="panel-section-title">Species</span>
         <span className="panel-title-actions">
@@ -370,6 +389,46 @@ function SpeciesSection({ kind, biome, onBiomeChange, land }: { kind: keyof type
       <Slider label="Glow" value={genes.glow ?? 0} onChange={(glow) => onChange({ glow })} min={0} max={1} step={0.01} precision={2} description="A soft light toward the leaf tips, in the Tip hue. It grows with the tree: a young tree glows faintly. 0 is none." />
       <Slider label="Fireflies" value={genes.fireflies ?? 0} onChange={(fireflies) => onChange({ fireflies })} min={0} max={FIREFLIES_MAX} step={1} precision={0} description="Small lights drifting around the canopy, in the Tip hue, seen only up close. A young tree has fewer. 0 is none." />
       </Accordion>
+    </Accordion>
+  );
+}
+
+// Grass near the camera (vegetation/grassField.ts), after moss: every control is a shader setting, nothing reruns.
+function GrassSection({ biome, onBiomeChange, land }: { biome: BiomeSettings; onBiomeChange: (changes: Partial<BiomeSettings>) => void; land: string }) {
+  const grass = biome.vegetation.grass;
+  const set = (changes: Partial<GrassSettings>) => onBiomeChange({ vegetation: { ...biome.vegetation, grass: { ...grass, ...changes } } });
+  // Swatches as grassField.ts setColors draws them: turns from the plants' canopy hue, the land's saturation and lightness.
+  const plants = plantsHue(biome.treeSpecies, land);
+  const swatch = (hue: number, lightness: number) => grassColor(land, hue, LIFE_SATURATION.moss[1] * grass.saturation, lightness * grass.brightness).getStyle();
+  const track = (from: number, lightness: number) => {
+    const stops: string[] = [];
+    for (let turn = -180; turn <= 180; turn += 30) stops.push(swatch(from + turn, lightness));
+    return `linear-gradient(to right, ${stops.join(', ')})`;
+  };
+  const hue = plants + grass.hueTurn;
+  return (
+    <Accordion title="Grass" headerSwitch={{ value: grass.enabled, onChange: (enabled) => set({ enabled }), label: 'Grass on or off' }}>
+      <Slider label="Density" value={grass.density} onChange={(density) => set({ density })} min={0} max={1} step={0.01} precision={2} disabled={!grass.enabled} description="How much of the ground grass covers where it thrives. It thins in the trees' shade, on dry, cold or dark ground, and toward peaks and shores." />
+      <Slider label="Height" value={grass.height} onChange={(height) => set({ height })} min={0.1} max={2} step={0.01} precision={2} unit="m" disabled={!grass.enabled} description="A blade's mean height. Clumps and blades vary around it." />
+      <Slider label="Edge fade" value={grass.edgeFade} onChange={(edgeFade) => set({ edgeFade })} min={0.02} max={1} step={0.01} precision={2} disabled={!grass.enabled} description="How gradually grass thins out where it stops: toward steep slopes, peaks, shores, shade and dry ground. Higher spreads the fade wider; the blades get sparser and shorter and the ground's grass color fades across it." />
+      <div className="panel-section-divider panel-section-divider--part" />
+      <span className="panel-section-title">Color</span>
+      <DualHueSlider
+        label="Hue"
+        value={grass.hueTurn}
+        secondOffset={grass.hueSpread}
+        onChange={(hueTurn) => set({ hueTurn })}
+        onSecondOffsetChange={(offset) => set({ hueSpread: Math.max(-180, Math.min(180, offset)) })}
+        trackBackground={track(plants, BASE_LIGHTNESS)}
+        swatchColor={swatch(hue, BASE_LIGHTNESS)}
+        secondSwatchColor={swatch(hue + grass.hueSpread, BASE_LIGHTNESS)}
+        disabled={!grass.enabled}
+        description="The grass's hue, turned from the average canopy hue of the planet's trees and shrubs (0 matches them). The small handle is a second hue the grass shifts toward in broad patches across the field."
+      />
+      <Slider label="Saturation" value={grass.saturation} onChange={(saturation) => set({ saturation })} min={0} max={3} step={0.01} precision={2} disabled={!grass.enabled} description="How colorful grass and weeds are against the land: 1 is the land's own, 0 gray, higher more vivid." />
+      <Slider label="Brightness" value={grass.brightness} onChange={(brightness) => set({ brightness })} min={0.4} max={1.6} step={0.01} precision={2} disabled={!grass.enabled} description="How light grass and weeds are against the land: 1 is the land's own lightness." />
+      <HueSlider label="Tip" value={grass.tipTurn} onChange={(tipTurn) => set({ tipTurn })} trackBackground={track(hue, TIP_LIGHTNESS)} swatchColor={swatch(hue + grass.tipTurn, TIP_LIGHTNESS)} disabled={!grass.enabled} description="Each blade blends from its base to its tip toward this hue, measured from the grass's own. 0 keeps a blade one hue." />
+      <HueSlider label="Weeds" value={grass.weedHueTurn} onChange={(weedHueTurn) => set({ weedHueTurn })} trackBackground={track(hue, 0.9)} swatchColor={swatch(hue + grass.weedHueTurn, 0.9)} disabled={!grass.enabled} description="The weeds' hue, turned from the grass's. Weeds are the taller, broader leaves scattered through the grass." />
     </Accordion>
   );
 }

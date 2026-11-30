@@ -283,3 +283,12 @@ export function randomAtmosphere(settings: AtmosphereSettings): AtmosphereSettin
   }));
   return next;
 }
+
+// How bright the sky, haze and sky fill are for a key light's strength: the sky follows the sun's strength, as Unreal's
+// SkyAtmosphere (radiance proportional to the sun's illuminance) and three.js Sky.js (Preetham) do, down to a floor of
+// star and moon light, so Light intensity near 0 reads as night (Dana, 2026-11-30). DAY_INTENSITY and NIGHT_FLOOR TUNABLE.
+const DAY_INTENSITY = 1; // the Light intensity that reads as full day
+const NIGHT_FLOOR = 0.06;
+export function skyBrightness(lightIntensity: number): number {
+  return Math.min(1, Math.max(NIGHT_FLOOR, lightIntensity / DAY_INTENSITY));
+}
