@@ -175,7 +175,7 @@ function treeMaterial(isLeaf: boolean, colorA: THREE.Color, colorB: THREE.Color,
 }
 
 // The chunk's own light, shade and haze uniforms, shared by reference so chunk trees light as the ground does.
-const CHUNK_SHARED = ['uLightDirection', 'uLightIntensity', 'uDiffuseWrap', 'uAmbient', 'uFillColor', 'uShadeStep', 'uShadeFeather', 'uShadeLift', 'uShadeChroma', 'uShadeHueTurn', 'uCameraPosition', 'uHazeColor', 'uHazeSkyColor', 'uHazeDensity', 'uHazeStart', 'uHazeFloor', 'uHazeScaleHeight', 'uHazeLayers', 'uGroundNear', 'uGroundNearWindow', 'uGroundFar', 'uGroundFarWindow'];
+const CHUNK_SHARED = ['uGlowScale', 'uLightDirection', 'uLightIntensity', 'uDiffuseWrap', 'uAmbient', 'uFillColor', 'uShadeStep', 'uShadeFeather', 'uShadeLift', 'uShadeChroma', 'uShadeHueTurn', 'uCameraPosition', 'uHazeColor', 'uHazeSkyColor', 'uHazeDensity', 'uHazeStart', 'uHazeFloor', 'uHazeScaleHeight', 'uHazeLayers', 'uGroundNear', 'uGroundNearWindow', 'uGroundFar', 'uGroundFarWindow'];
 
 // A built tree's material for the chunk (vegetation/treeScatter.ts): the same shader with haze, lit by the chunk.
 export function chunkTreeMaterial(material: THREE.ShaderMaterial, shared: Record<string, THREE.IUniform>): THREE.ShaderMaterial {

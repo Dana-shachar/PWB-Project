@@ -3,6 +3,7 @@ import { MIN_SCREEN_PIXELS } from '../props/propSettings';
 import { AlienTree } from '../trees/alienTree';
 import { ageGenes, applyTreeGenes, isShrub, treeColors, type TreeGenes, type TreeSpecies } from '../trees/treeGenes';
 import { BLOOM_LAYER } from '../trees/treeBloom';
+import { rebuildFireflies } from '../trees/treeLook';
 import { applyTreeLook, buildLeaves, chunkTreeMaterial, updateTreeLook, updateTreeWind, type TreeLighting } from '../trees/treeLook';
 import { seededRandom } from '../biome/plantTypes';
 import type { RockGround } from '../props/rockScatter';
@@ -57,6 +58,10 @@ const SHRUB_SHADE_TOLERANCE = 0.4; // Makowski's s_tol for shrubs: their growth 
 const GRASS_SHADE_TOLERANCE = 0.25; // grass under a closed canopy: undergrowth as the trees' inverse (Horizon Zero Dawn). Inferred, TUNABLE
 const TRUNK_CLEAR_SHARE = 0.3; // shrubs keep this share of a tree's crown radius clear around its trunk. TUNABLE
 const SIZE_SPREAD = 0.25; // each plant's size, ± this share. TUNABLE
+// Fireflies on the chunk: plants within this reach carry them; half the Tree view's size and brightness. TUNABLE
+const FIREFLY_REACH_KM = 0.04;
+const FIREFLY_SIZE = 0.5;
+const FIREFLY_BRIGHTNESS = 0.5;
 const SINK_SHARE = 0.02; // sunk into the ground by this share of its height, so slopes show no gap. TUNABLE
 
 // Look and light are the chunk's (chunkTreeMaterial); this only fills the Tree view's lighting fields until then.
@@ -82,6 +87,7 @@ interface Model {
 interface SpeciesModels {
   shapeKey: string;
   lookKey: string;
+  fireflyKey: number; // the Fireflies gene: a change rebuilds only the fireflies
   models: Model[];
   shrub: boolean;
   spread: number;
@@ -175,6 +181,7 @@ export class TreeScatter {
     return most;
   }
   private fireflyVersion = -1;
+  nightGlow = 1; // glow and fireflies by darkness (LandChunkCanvas.tsx): full at night, faint by day
   private fireflyGround: RockGround | null = null;
   private reachKm = 20; // how far plants show: the shared draw distance, cut where the largest plant drops under MIN_PIXELS
   get visibleReachKm(): number {
@@ -315,9 +322,12 @@ export class TreeScatter {
     }
     this.buildNext(renderer);
     for (const entry of this.species.values()) for (const model of entry.models) for (const tree of model.trees) updateTreeWind(tree, time, wind);
-    for (const material of this.fireflyMaterials.values()) material.uniforms.uTime.value = time;
+    for (const material of this.fireflyMaterials.values()) {
+      material.uniforms.uTime.value = time;
+      material.uniforms.uBrightness.value = FIREFLY_BRIGHTNESS * this.nightGlow;
+    }
     this.fireflies.visible = this.group.visible;
-    if (this.fireflyVersion !== this.speciesVersion) this.placeFireflies();
+    if (this.fireflyVersion !== this.speciesVersion) this.placeFireflies(); // also after a firefly-only change (-1)
     if (!this.inputs) return;
 
     // A new layout only when what placement reads changes (settings are a new object on any edit).
@@ -410,7 +420,8 @@ export class TreeScatter {
     for (const tile of this.tiles.values()) {
       for (const plant of tile.plants) {
         const model = this.species.get(plant.species)?.models[plant.individual];
-        if (!model || plant.level !== model.levels[0]) continue;
+        // Every drawn plant near the eye, whatever its detail level: full detail alone needs 600 px, so almost none had any.
+        if (!model || !plant.level || plant.center.distanceTo(this.lastCheck) > FIREFLY_REACH_KM) continue;
         const source = model.trees[0].getObjectByName('fireflies') as THREE.Points | undefined;
         if (!source) continue;
         let material = this.fireflyMaterials.get(source);
@@ -418,7 +429,7 @@ export class TreeScatter {
           material = (source.material as THREE.ShaderMaterial).clone();
           const from = (source.material as THREE.ShaderMaterial).uniforms;
           material.uniforms.uColor = from.uColor; // shared, so a hue change follows
-          material.uniforms.uSize.value = from.uSize.value / 1000;
+          material.uniforms.uSize.value = (from.uSize.value / 1000) * FIREFLY_SIZE; // smaller and subtler on the chunk (Dana)
           material.uniforms.uTreeSize.value = from.uTreeSize.value / 1000;
           this.fireflyMaterials.set(source, material);
         }
@@ -429,8 +440,7 @@ export class TreeScatter {
         const drawn = ground?.drawnAt(plant.center.x, plant.center.z) ?? null;
         if (drawn !== null) points.matrix.elements[13] = drawn - SINK_SHARE * plant.height;
         points.frustumCulled = false;
-        points.layers.enable(BLOOM_LAYER);
-        this.fireflies.add(points);
+        this.fireflies.add(points); // kept out of the glow halo, which blew them up
       }
     }
   }
@@ -461,6 +471,15 @@ export class TreeScatter {
           for (const tree of model.trees) updateTreeLook(tree, genes, landColor);
         });
       }
+      // Fireflies are in neither key: a new count rebuilds only each individual's fireflies (Dana: the slider did nothing).
+      if (entry.fireflyKey !== (each.genes.fireflies ?? 0)) {
+        entry.fireflyKey = each.genes.fireflies ?? 0;
+        entry.models.forEach((model, k) => {
+          const genes = ageGenes({ ...each.genes, seed: model.genes.seed }, AGES[Math.floor(k / PER_AGE)]);
+          rebuildFireflies(model.trees[0], genes, landColor);
+        });
+        this.fireflyVersion = -1; // only the chunk's firefly copies are re-placed, never the trees
+      }
       if (entry.spread !== (each.genes.spread ?? 0.3)) {
         entry.spread = each.genes.spread ?? 0.3;
         this.speciesVersion++;
@@ -471,7 +490,7 @@ export class TreeScatter {
   // A species starts with no models; buildNext adds one individual per frame (each is two EZ-Tree builds, their
   // detail levels and a picture), so ten species no longer freeze the page for 1.5 s at once.
   private buildSpecies(_renderer: THREE.WebGLRenderer, genes: TreeGenes, landColor: string, shapeKey: string, lookKey: string): SpeciesModels {
-    return { shapeKey, lookKey, models: [], shrub: isShrub(genes.family), spread: genes.spread ?? 0.3, crownRadius: 1, canopy: canopyColor(genes, landColor), genes, landColor };
+    return { shapeKey, lookKey, fireflyKey: genes.fireflies ?? 0, models: [], shrub: isShrub(genes.family), spread: genes.spread ?? 0.3, crownRadius: 1, canopy: canopyColor(genes, landColor), genes, landColor };
   }
 
   // Builds the next missing individual of the first unfinished species; a finished species joins placement.

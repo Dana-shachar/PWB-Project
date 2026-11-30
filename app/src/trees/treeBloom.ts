@@ -36,8 +36,9 @@ export class TreeBloom {
   }
 
   // The strongest glow among the shown trees (their leaf uGlow, already Glow times growth); 0 skips the pass.
-  setStrength(glow: number) {
-    this.strength = glow * BLOOM_STRENGTH;
+  // scale: the chunk's own boost (LandChunkCanvas.tsx), 1 in the Tree view.
+  setStrength(glow: number, scale = 1) {
+    this.strength = glow * BLOOM_STRENGTH * scale;
   }
 
   // layerOnly (the chunk): only objects on the bloom layer draw into the glow image, so the whole scene isn't drawn a

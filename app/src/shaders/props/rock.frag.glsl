@@ -35,6 +35,7 @@ varying float vHeightShare;
 varying vec3 vRock;
 varying float vSizeMeters;
 varying vec2 vChunkUv;
+varying float vDistanceFade;
 
 const float ROCK_BRIGHTNESS_SPREAD = 0.3; // brightness varies by this share across rocks. TUNABLE
 const float TOON_DETAIL = 0.5; // as chunk.frag.glsl
@@ -42,6 +43,8 @@ const float TOON_DETAIL = 0.5; // as chunk.frag.glsl
 const float BASE_DARKNESS = 0.7;
 
 void main() {
+  // Dissolved over the draw distance's fade band (Jimenez's interleaved gradient noise, as lodFade.glsl).
+  if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= vDistanceFade) discard;
   // Flat faces from the screen derivatives of an eye-relative point (three.js's flatShading uses the view position):
   // world positions here are thousands of km, too big for float precision across one pixel.
   vec3 normal = normalize(cross(dFdx(vFromEye), dFdy(vFromEye)));

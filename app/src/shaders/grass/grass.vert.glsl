@@ -91,6 +91,15 @@ void main() {
   vec2 rootMeters = spotMeters + jitter;
   vec2 rootXZ = patchCorner.xz + offset * METERS;
   float distanceMeters = distance(cameraPosition.xz, rootXZ) / METERS;
+#ifdef GRASS_CARD
+  // The far grass picture (grassCard.ts): one patch at full density on flat ground, no fade.
+  GroundSample ground;
+  ground.found = true;
+  ground.height = 0.0;
+  ground.aboveWater = 1.0;
+  ground.normal = vec3(0.0, 1.0, 0.0);
+  float edgeHeight = 1.0;
+#else
   if (distanceMeters > uDrawMeters) { hideBlade(); return; }
 
   // Ground, zones and density: no grass under water, on steep ground, or where the map has none (Tsushima: drop lanes).
@@ -112,6 +121,7 @@ void main() {
   float density = smoothstep(edgeStart, GRASS_EDGE_LOW + 0.5 * uEdgeFade, suits) * uGrassAmount;
   float keepRoll = hash1(spotMeters * 1.37 + 11.0);
   if (keepRoll >= density) { hideBlade(); return; }
+#endif
 
   // The clump: nearest jittered point on a grid (Voronoi), its own facing, height and color.
   vec2 clumpSpace = rootMeters / CLUMP_METERS;
@@ -139,6 +149,10 @@ void main() {
   vec2 lodBlend = smoothstep((1.0 - LOD_BLEND) * uDetailMeters, uDetailMeters, vec2(distanceMeters));
   vec2 kept = vec2(step(0.5, aBlade.w), step(1.5, aBlade.w));
   shown *= mix(1.0, kept.x, lodBlend.x) * mix(1.0, kept.y, lodBlend.y);
+#ifdef GRASS_CARD
+  shown = 1.0;
+  lodBlend = vec2(0.0);
+#endif
   float weed = step(hash1(spotMeters * 0.37 + 29.0), WEED_SHARE);
   float height = mix(0.3, 1.0, edgeHeight) * mix(1.0, WEED_HEIGHT, weed) * uBladeHeight * (1.0 + CLUMP_HEIGHT * (2.0 * clumpHash - 1.0)) * (1.0 + BLADE_HEIGHT * (2.0 * bladeHash - 1.0)) * shown;
   float width = mix(1.0, 2.0, lodBlend.x * kept.x) * mix(1.0, 2.0, lodBlend.y * kept.y) * mix(1.0, WEED_WIDTH, weed) * uBladeWidth * mix(0.8, 1.2, aBlade.z) * shown;
@@ -186,6 +200,9 @@ void main() {
   vAlong = t;
   vClump = clumpHash;
   vHueMix = clamp(0.5 + 1.2 * perlinNoise(rootXZ / METERS / HUE_PATCH_METERS, 0.0) + 0.3 * (clumpHash - 0.5), 0.0, 1.0);
+#ifdef GRASS_CARD
+  vHueMix = clumpHash; // both hues in the picture; the ground tints it by the field's broad hue patches
+#endif
   vWeed = weed;
   gl_Position = projectionMatrix * vec4(viewRoot + mat3(viewMatrix) * (local * METERS), 1.0);
 }

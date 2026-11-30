@@ -8,28 +8,24 @@
 > Current status only. Weekly reports are in `WEEKLY-PUSHES.md`. Architecture and decisions are in `SPEC.md`; bugs are in `ISSUES.md`. Outside sources are in `REFERENCES.md`. Repo layout is in `README.md`.
 
 > [!IMPORTANT]
-> **Start from here (2026-11-30):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
+> **Start from here (2026-11-30, second):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
 >
-> **State.** Committed 2026-11-30: grass and weeds near the camera (step 1 stage D, `[S100]`): Ghost of Tsushima's method in `Quick_Grass`'s WebGL form, three detail levels to 50 m, the grass color on the ground under and past the blades, hue from the plants' canopies, its own Grass section after Moss; light made look-only for life (`[B226]`); one shared Draw distance and Distance fade for rocks, trees and shrubs, size on screen deciding inside it (`[S101]`); night (the sky, haze and fill dim with Light intensity); fireflies and the glow halo on the chunk; Moss and Algae switches; all panel sections closed on load; walk speed ×0.1 to ×5. Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
+> **State.** Committed 2026-11-30 (second): glow on one scale for trees and shrubs (`[B234]`), stronger at night and faint by day (`[B233]`); fireflies placed by distance, smaller and dimmer, their slider working (`[B235]`); the far grass picture (the real blades captured once, tiled without repeats, `vegetation/grassCard.ts`) with tufts and patches, camera-relative (`[B237]`); distance fade dissolves instead of shrinking (`[B229]`). Most of this round is built but not seen by Dana. Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
 >
-> **Next, in Dana's order (2026-11-30):**
-> 1. **Open grass and light bugs:** grass bright at night (`[B232]`), glow halo too faint (`[B233]`, raise the chunk's strength), distance fade shrinks instead of fading (`[B229]`), Draw distance still reruns while dragging (`[B228]`, measure first).
-> 2. **Performance:** GPU went from about 23 to 27–29 ms at the usual spot after the grass; suspect the two noise patterns the ground shader now computes per pixel (unmeasured; bake them once if confirmed).
-> 3. **Clumping** (stage B), **each species' own range** (stage C), the small agreed fixes (`[B215]`, the unused far-mesh level, "Skipped: too steep"), the far ground's triangles, step 2 (growth over the World Clock) and step 3 (Zioma's trunk motion), as in the stage list.
+> **Wrap-up order (Dana, 2026-11-30):** plant fixes, then plants on the World Clock, then the final submission.
+> 1. **Bugs, measure first:** Draw distance still reruns while dragging (`[B228]`); grass bright at night (`[B232]`, check again after the glow changes).
+> 2. **Firefly respawn (Dana asked):** each flares up, dims, fades, and reappears elsewhere. Plan: stateless GPU particles, a life cycle per firefly from its seed and the clock, its spot re-seeded each cycle within the canopy shell (`trees/treeLights.ts`).
+> 3. **Forest variety (approved plan, 2026-11-30):** in `generate`, `vegetation/treeScatter.ts`: per-species territories hundreds of meters across (one or two species dominate an area); stand density (dense woods, open woodland, clearings, some even areas); clusters around parents with a trunk gap, sized by the species' Spread (`[B236]`: Spread does nothing today; Lane and Prusinkiewicz 2002, Beneš 2002); shrubs at edges and clearings. Placement only on tile change. Then judge whether more species are needed.
+> 4. **Plants on the World Clock** (step 2): ages in years over each species' years to full-grown.
+> 5. **Submission prep:** the docs pass, the weekly report, the README and architecture diagram, a copy of the `ui-design` skill in the repo, the two missing source links in REFERENCES (the Terra grass demo, the UE5 Procedural Grass plugin).
 >
-> **To test (Dana):** grass sway after raising it (lean 0.8); trees' wind (Dana: hard to see; inputs measured normal, not yet compared with before); fireflies closer and faster; moss jitter (`[B225]`).
+> **To test (Dana):** glow on trees vs shrubs, day and night; fireflies near trees and the slider; the far grass (tufts, no picture on bare ground, no jitter); distance fade dissolving; grass sway.
 >
-> **Open decisions (Dana's):** moss strength (BIOME-PLAN, ground layer); shrub species built tree-sized; the weekly push for Session 14, on her call; a grass reach control beyond 50 m (offered, not asked).
+> **What Dana said this round:** glow "shouldn't be that noticeable" by day; fireflies "too big, bright, not subtle"; the far grass should read as grass like the trees do ("I care about how it looks"); the forest "doesn't read as a forest", even scatter is fine in places but it must vary more; stop re-asking about items she leaves unaddressed.
 >
-> **What Dana said this round (2026-11-28 to 30):** grass "shorter and denser", the older taller blades kept as weeds interspersed; tips a bit different from the base, not the whole blade; grass hues tied to the trees and shrubs; "it doesn't make sense to see some things and not others", similar-size objects show the same way at a distance; every panel section closed on load; sliders never recompute what they don't change ("I shouldn't have to mention this").
+> **Open bugs:** `[B228]`, `[B232]`, `[B236]`, `[B220]`, `[B221]`, `[B222]`, `[B223]`, `[B214]`, `[B225]`.
 >
-> **Open bugs:** `[B228]`, `[B229]`, `[B232]`, `[B233]`, `[B220]`, `[B221]`, `[B222]`, `[B223]`, `[B214]`, `[B225]` (untested). `[B168]` tabled; `[B193]` waits; open alongside: `[B189]`, `[B191]`, `[B164]`, `[B211]`.
->
-> **Dana's requests for later:** more variation within a species, creepers drawn to trees, temperature in the biome mutations, Tree view colors matching the scene's light, the eye height, flowers. A combobox (type or pick) design-system entry belongs to another project's chat, not here.
->
-> **Docs to finish:** the height-capture sources' links in REFERENCES (the Terra grass demo and the UE5 Procedural Grass plugin still missing).
->
-> **Rules learned this round.** Before handing over any slider, check myself that it reruns nothing it doesn't change. Test the way Dana does (walk mode, her spot, the control she moves) before saying a thing is fixed. Temporary console logs for her to reproduce a bug are fine; remove them before the commit.
+> **Rules learned this round.** Measure a cause before claiming a fix (the glow and firefly causes were both different from the first guesses). A slider that does nothing is a bug: check new and old sliders reach what they control. Test at night when the change is about night.
 ---
 
 ## 🧭 Direction

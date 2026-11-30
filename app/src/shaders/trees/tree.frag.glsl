@@ -31,7 +31,9 @@ uniform float uShadeHueTurn;
 uniform float uCaptureMode; // vegetation/impostor.ts: 1 the surface color before light, 2 the normal, 0 lit as usual
 #ifdef CHUNK_TREE
 uniform vec3 uCameraPosition;
+uniform float uGlowScale;
 varying float vLodPixels;
+varying float vDistanceFade;
 #endif
 varying vec3 vWorldPosition;
 varying vec3 vWorldNormal;
@@ -46,7 +48,7 @@ const float JOINT_BLEND = 0.15; // share of a leaf part, from its base, that ble
 
 void main() {
   #ifdef CHUNK_TREE
-    if (lodFadeDiscard(vLodPixels)) discard;
+    if (lodFadeDiscard(vLodPixels) || lodNoise() >= vDistanceFade) discard;
   #endif
   float gradient;
   if (uIsLeaf > 0.5) {
@@ -89,6 +91,9 @@ void main() {
   if (uIsLeaf > 0.5 && uGlow > 0.0) {
     // A soft emission toward each tip, light of its own rather than lit by the sun.
     glow = mix(uTipColorA, uTipColorB, 0.5) * uGlow * GLOW_STRENGTH * smoothstep(0.15, 1.0, vAlong);
+    #ifdef CHUNK_TREE
+      glow *= uGlowScale; // faint by day, full at night (LandChunkCanvas.tsx)
+    #endif
   }
   #ifdef CHUNK_TREE
     litColor = applyHaze(litColor, vWorldPosition, uCameraPosition, lightDir); // on the chunk: its haze (haze.glsl)

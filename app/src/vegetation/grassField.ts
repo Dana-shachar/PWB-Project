@@ -10,6 +10,7 @@ import { windShare } from '../trees/treeLook';
 import type { RockGround } from '../props/rockScatter';
 import { LIFE_SATURATION } from '../biome/plantTypes';
 import type { TreeSpecies } from '../trees/treeGenes';
+import { GrassCard } from './grassCard';
 import { BASE_LIGHTNESS, TIP_LIGHTNESS, grassColor, plantsHue } from './grassColors';
 import type { GrassSettings } from './vegetationSettings';
 
@@ -39,6 +40,8 @@ const RECHECK_METERS = 1; // which patches draw is rechecked after the eye moves
 const RECHECK_DEGREES = 3; // or turns this much, never every frame
 const MAX_PATCHES = 1500;
 const KM = 0.001;
+const TUFT_METERS = 1.5; // chunk.frag.glsl's far tufts and patches; keep in step with it
+const TUFT_PATCH_METERS = 6;
 
 // The chunk's uniforms grass shares by reference: light, shade, haze, the ground capture, and the heights zoneShare reads.
 const SHARED = ['uLightDirection', 'uLightIntensity', 'uDiffuseWrap', 'uAmbient', 'uFillColor', 'uShadeStep', 'uShadeFeather', 'uShadeLift', 'uShadeChroma', 'uShadeHueTurn', 'uCameraPosition', 'uHazeColor', 'uHazeSkyColor', 'uHazeDensity', 'uHazeStart', 'uHazeFloor', 'uHazeScaleHeight', 'uHazeLayers', 'uGroundNear', 'uGroundNearWindow', 'uGroundFar', 'uGroundFarWindow', 'uChunkSize', 'uMaxHeight', 'uHeightBase', 'uElevationMin', 'uElevationMax', 'uPlantZones'];
@@ -119,6 +122,8 @@ export class GrassField {
   private lastKey = '';
   private colorKey = '';
   private colorSpecies: TreeSpecies[] | null = null;
+  private card: GrassCard;
+  private cardStale = true; // recaptured on the next update after a color change
   private tint = new THREE.Color(); // the grass color on the ground, for each of its two hues
   private tintB = new THREE.Color();
 
@@ -156,12 +161,13 @@ export class GrassField {
       geometry: bladeGeometry(level.segments, levelSpots(spots, level.patch, level.stride)),
       material: new THREE.ShaderMaterial({ vertexShader, fragmentShader, side: THREE.DoubleSide, uniforms } ),
     }));
+    this.card = new GrassCard(this.levels[0].geometry, this.levels[0].material, PATCH_METERS);
     this.group.userData.timingPart = 'grass';
     this.group.visible = false;
   }
 
   // Each frame: shader settings always (cheap), the drawn patches only after the eye moves or turns past a threshold.
-  update(camera: THREE.PerspectiveCamera, ground: RockGround, settings: GrassSettings, density: THREE.Texture | null, landColor: string, species: TreeSpecies[], time: number, beaufort: number): void {
+  update(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, ground: RockGround, settings: GrassSettings, density: THREE.Texture | null, landColor: string, species: TreeSpecies[], time: number, beaufort: number): void {
     const uniforms = this.uniforms;
     this.group.visible = settings.enabled && density !== null;
     if (!this.group.visible) return;
@@ -176,6 +182,11 @@ export class GrassField {
       this.colorSpecies = species;
       this.colorKey = colorKey;
       this.setColors(landColor, species, settings);
+      this.cardStale = true;
+    }
+    if (this.cardStale) {
+      this.cardStale = false;
+      this.card.capture(renderer, this.tint.clone().lerp(this.tintB, 0.5));
     }
 
     const look = camera.getWorldDirection(new THREE.Vector3());
@@ -227,10 +238,26 @@ export class GrassField {
   }
 
   // The chunk's far grass: its map, color and fade, and its Density (0 when hidden, so the ground shows no tint).
-  applyFarTint(chunkUniforms: Record<string, THREE.IUniform>, map: THREE.Texture | null, settings: GrassSettings): void {
+  applyFarTint(chunkUniforms: Record<string, THREE.IUniform>, map: THREE.Texture | null, settings: GrassSettings, camera: THREE.Camera): void {
     const on = this.group.visible && map !== null;
     chunkUniforms.uGrassMap.value = map;
     chunkUniforms.uGrassAmount.value = on ? settings.density : 0;
+    chunkUniforms.uGrassCard.value = this.card.target.texture;
+    chunkUniforms.uGrassCardMeters.value = this.card.meters;
+    // The camera in picture tiles from its float32 position (what the shader's cameraPosition holds), split into whole and
+    // fraction in double, so the picture stays fixed to the ground while panning (chunk.vert.glsl vFromEye).
+    const tiles = 1 / (this.card.meters * KM);
+    const x = Math.fround(camera.position.x) * tiles;
+    const z = Math.fround(camera.position.z) * tiles;
+    (chunkUniforms.uGrassCardOrigin.value as THREE.Vector4).set(x - Math.floor(x), z - Math.floor(z), Math.floor(x), Math.floor(z));
+    // The same split for the far tufts' two scales (chunk.frag.glsl TUFT_METERS, PATCH_METERS).
+    const split = (target: THREE.Vector4, meters: number) => {
+      const tx = Math.fround(camera.position.x) * (1 / (meters * KM));
+      const tz = Math.fround(camera.position.z) * (1 / (meters * KM));
+      target.set(tx - Math.floor(tx), tz - Math.floor(tz), Math.floor(tx), Math.floor(tz));
+    };
+    split(chunkUniforms.uGrassTuftOrigin.value as THREE.Vector4, TUFT_METERS);
+    split(chunkUniforms.uGrassTuftOrigin2.value as THREE.Vector4, TUFT_PATCH_METERS);
     (chunkUniforms.uGrassTint.value as THREE.Color).copy(this.tint);
     (chunkUniforms.uGrassTintB.value as THREE.Color).copy(this.tintB);
     (chunkUniforms.uGrassTip.value as THREE.Color).copy(this.uniforms.uGrassLit.value); // from afar: the blades' lit body, not the small tips
@@ -302,6 +329,7 @@ export class GrassField {
   }
 
   dispose(): void {
+    this.card.dispose();
     for (const level of this.levels) {
       level.geometry.dispose();
       level.material.dispose();

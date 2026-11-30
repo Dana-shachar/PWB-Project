@@ -1748,8 +1748,8 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - The draw distance was in the trees' placement key, and the far height window redrew on every change. Now trees in reach are only added or dropped, and the far window redraws only at doublings. Dana, 2026-11-29: still not fixed; not yet measured what remains.
 
 ### [B229] Distance fade shrinks far objects instead of fading them · `wrong but workable`
-**🔴 Open** · **Where:** the draw-distance fade in `rock.vert.glsl`, `tree.vert.glsl`, `vegetation/impostor.ts`
-- Far rocks and plants shrink about their base over the fade band. To dissolve instead (the dither the detail levels use).
+**🟡 Fix built, not tested by Dana** · **Where:** the draw-distance fade in `rock.vert.glsl`, `tree.vert.glsl`, `vegetation/impostor.ts`
+- Far rocks and plants shrank about their base over the fade band. They now dissolve with the detail levels' dither (`vDistanceFade`, `lodNoise`); small rocks still shrink over their size band.
 
 ### [B230] Fireflies floated above their trees and jittered · `wrong but workable`
 **✅ Fixed 2026-11-30** · **Where:** `placeFireflies` in `vegetation/treeScatter.ts`, `trees/treeLights.ts`
@@ -1764,8 +1764,24 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - At Light intensity 0 the blade tips still read light against the dark ground (Dana, 2026-11-30). Not a glow; cause not measured yet (a suspect: the toon shade's lift, which doesn't scale with the light).
 
 ### [B233] Glow halo on the chunk is too faint · `minor`
-**🔴 Open** · **Where:** `TreeBloom.setStrength` in `trees/treeBloom.ts`, `postRender` in `voxel/LandChunkCanvas.tsx`
-- Measured: the halo runs, but the strongest species glow is 0.22 (Glow times growth), so the halo is about 0.07. Dana wants it stronger; options: raise the chunk's halo strength, or species' Glow.
+**✅ Fixed 2026-11-30** · **Where:** `TreeBloom.setStrength` in `trees/treeBloom.ts`, `postRender` in `voxel/LandChunkCanvas.tsx`
+- Measured: the halo ran at about 0.07. The chunk's halo is now 5 times the Tree view's, at a fixed strength so each plant's own Glow sets its halo, and dims to 20% by day (`CHUNK_BLOOM_SCALE`, `DAY_GLOW`).
+
+### [B234] Shrubs glowed far more than trees at the same Glow · `wrong but workable`
+**✅ Fixed 2026-11-30** · **Where:** `growth` and `ageGenes` in `trees/treeGenes.ts`
+- Measured: growth was absolute size (trees against 20 m, shrubs against 6 m limbs), so 8 to 15 m adult trees glowed at about half their Glow while shrubs reached full. Growth is now the plant's own age; adults glow at their Glow in both views. Fireflies' counts use it too.
+
+### [B235] Fireflies: Fireflies slider did nothing; too big and bright · `wrong but workable`
+**🟡 Fix built, not tested by Dana** · **Where:** `speciesKeys`, `syncSpecies`, `placeFireflies` in `vegetation/treeScatter.ts`, `trees/treeLights.ts`
+- The gene was in neither species key, so no change reached the chunk; now it rebuilds only the fireflies. Measured: fireflies went only on full-detail plants (600 px), 0 of 20,034 at the usual spot; now on every drawn plant within 40 m. Half size and brightness on the chunk, out of the glow halo, faint by day.
+
+### [B236] The species' Spread slider does nothing · `wrong but workable`
+**🔴 Open** · **Where:** `generate` in `vegetation/treeScatter.ts`
+- Saved and shown but never read by placement. To wire up with the forest variety plan (ROADMAP).
+
+### [B237] Far grass picture: on bare ground and jittering · `wrong but workable`
+**🟡 Fix built, not tested by Dana** · **Where:** the grass block in `shaders/terrain/chunk.frag.glsl`, `vegetation/grassField.ts`
+- The ground's cover followed a looser rule than the blades; now the blades' own count times height. The picture was placed by world position, which rounds to about 12 cm far from the origin; now camera-relative (`vFromEye`, `uGrassCardOrigin`). Far tufts and patches (1.5 m, 6 m) added so a far meadow keeps a visible grain.
 
 ## 🏗️ Architecture
 

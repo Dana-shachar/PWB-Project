@@ -50,6 +50,7 @@ void main() {
 // axis (a hue rotation), so they read as one family, not copies.
 const fragmentShader = `
 uniform vec3 uColor;
+uniform float uBrightness; // 1 in the Tree view; the chunk dims it, and more by day
 varying float vPulse;
 varying float vNear;
 varying float vHue;
@@ -63,7 +64,7 @@ void main() {
   if (d > 1.0) discard;
   float core = smoothstep(0.22, 0.0, d);
   float halo = (0.2 / (d + 0.2) - 0.2 / 1.2) * (1.0 - d * d);
-  float light = (core * 0.8 + halo * 1.6) * mix(0.1, 1.0, vPulse) * vNear;
+  float light = (core * 0.8 + halo * 1.6) * mix(0.1, 1.0, vPulse) * vNear * uBrightness;
   vec3 color = mix(hueRotate(uColor, vHue), vec3(1.0), core * 0.25); // the core whitens a little toward its center
   gl_FragColor = vec4(color * light, 1.0);
 }`;
@@ -126,6 +127,7 @@ export function applyFireflies(tree: AlienTree, genes: TreeGenes, color: THREE.C
       uDrift: { value: DRIFT * genes.leafSize },
       uSize: { value: POINT_SIZE * genes.leafSize },
       uColor: { value: color.clone() },
+      uBrightness: { value: 1 },
       uTreeSize: { value: treeSize },
       uDetailNear: { value: detailNear },
       uDetailFar: { value: detailFar },

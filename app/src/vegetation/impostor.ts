@@ -149,6 +149,7 @@ varying vec3 vWorldPosition;
 varying vec3 vAxisX; // the plant's own turn, to bring its captured normals into the world
 varying vec3 vAxisZ;
 varying float vLodPixels;
+varying float vDistanceFade;
 const float TWO_PI = 6.2831853;
 void main() {
   mat4 treeMatrix = modelMatrix * instanceMatrix;
@@ -170,7 +171,7 @@ void main() {
   float view = mod(floor(relative / TWO_PI * uViews + 0.5), uViews);
   vec3 right = vec3(toEye.z, 0.0, -toEye.x); // the capture camera's own right, so the picture isn't mirrored
   vLodPixels = uPlantExtent * scale * uLodPixels / max(distance(cameraPosition, base + vec3(0.0, 0.5 * uPlantHeight * scale, 0.0)), 1e-6);
-  scale *= 1.0 - smoothstep((1.0 - uFadeWidth) * uDrawDistance, uDrawDistance, distance(cameraPosition, base));
+  vDistanceFade = 1.0 - smoothstep((1.0 - uFadeWidth) * uDrawDistance, uDrawDistance, distance(cameraPosition, base)); // dissolved, never shrunk ([B229])
   vec3 world = base + right * position.x * uSize * scale + vec3(0.0, (position.y + 0.5) * uSize + uBottom, 0.0) * scale;
   vAtlasUv = vec2((view + uv.x) / uViews, uv.y);
   vWorldPosition = world;
@@ -201,12 +202,13 @@ varying vec3 vWorldPosition;
 varying vec3 vAxisX;
 varying vec3 vAxisZ;
 varying float vLodPixels;
+varying float vDistanceFade;
 ${hazeGlsl}
 ${lodFadeGlsl}
 const float TOON_DETAIL = 0.5; // as tree.frag.glsl
 void main() {
   vec4 color = texture2D(uAtlas, vAtlasUv);
-  if (color.a < 0.5 || lodFadeDiscard(vLodPixels)) discard;
+  if (color.a < 0.5 || lodFadeDiscard(vLodPixels) || lodNoise() >= vDistanceFade) discard;
   vec3 local = texture2D(uNormals, vAtlasUv).xyz * 2.0 - 1.0;
   vec3 normal = normalize(local.x * vAxisX + local.y * vec3(0.0, 1.0, 0.0) + local.z * vAxisZ);
   // tree.frag.glsl's lighting, on the captured surface color.

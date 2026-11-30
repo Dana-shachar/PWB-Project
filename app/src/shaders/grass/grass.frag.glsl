@@ -38,6 +38,10 @@ void main() {
   vec3 base = mix(uGrassBase, uGrassBaseB, vHueMix);
   vec3 lit = mix(uGrassLit, uGrassLitB, vHueMix);
   vec3 surfaceColor = vWeed > 0.5 ? mix(uWeedBase, uWeedTip, smoothstep(0.0, 0.8, vAlong)) : mix(mix(base, lit, smoothstep(0.0, 0.8, vAlong)), tip, smoothstep(TIP_FROM, TIP_FULL, vAlong));
+#ifdef GRASS_CARD
+  gl_FragColor = vec4(surfaceColor, 1.0); // its own color before light, as impostors capture; the ground lights it
+  return;
+#endif
   vec3 normal = normalize(vWorldNormal);
   if (!gl_FrontFacing) normal = -normal; // thin blades are seen from both sides (as tree.frag.glsl)
   vec3 up = vec3(0.0, 1.0, 0.0);

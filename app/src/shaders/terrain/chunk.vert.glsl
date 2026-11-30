@@ -20,6 +20,9 @@ attribute float isTopSurface;
 
 varying vec3 vNormal;
 varying vec3 vWorldPosition;
+// From the camera, subtracted per vertex where both are whole numbers' neighbors, so fine patterns (the grass picture)
+// interpolate precisely hundreds of km out; world positions there round to about 12 cm.
+varying vec3 vFromEye;
 // Lines up with the heightmap texture built in landChunk.ts — only the
 // smooth top surface (and the skirt walls' own top edge) carries a real
 // value (see smoothMesh.ts); the walls' bottom edge and the bottom cap
@@ -157,6 +160,7 @@ void main() {
   }
 
   vWorldPosition = (modelMatrix * vec4(displacedPosition, 1.0)).xyz;
+  vFromEye = vWorldPosition - cameraPosition;
   vec4 worldPosition = modelMatrix * vec4(displacedPosition, 1.0);
   vec3 transformedNormal = normalMatrix * normal;
   #include <shadowmap_vertex>

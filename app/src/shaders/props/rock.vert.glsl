@@ -23,6 +23,7 @@ varying float vHeightShare; // 0 at the shape's bottom, 1 at its top, for the da
 varying vec3 vRock;
 varying float vSizeMeters;
 varying vec2 vChunkUv;
+varying float vDistanceFade; // rock.frag.glsl dissolves it over the draw distance's fade band ([B229])
 
 const float SHAPE_NOISE = 0.15; // how far noise moves a corner, as a share of the size. TUNABLE
 const float SHAPE_FREQUENCY = 1.7;
@@ -57,7 +58,8 @@ void main() {
   float size = max(length(instanceMatrix[0].xyz), max(length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)));
   float pixels = size * uPixelsPerUnit / max(distance(uCameraPosition, center), 1e-6);
   float distanceFade = 1.0 - smoothstep((1.0 - uFadeWidth) * uDrawDistance, uDrawDistance, distance(uCameraPosition, center));
-  offset *= smoothstep(MIN_PIXELS, MIN_PIXELS * (1.0 + SIZE_FADE * uFadeWidth), pixels) * distanceFade;
+  offset *= smoothstep(MIN_PIXELS, MIN_PIXELS * (1.0 + SIZE_FADE * uFadeWidth), pixels);
+  vDistanceFade = distanceFade;
   world = center + offset;
   vFromEye = (center - uCameraPosition) + offset;
 

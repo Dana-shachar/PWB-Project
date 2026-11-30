@@ -49,6 +49,15 @@ uniform sampler2D uGrassMap;
 uniform vec3 uGrassTint; // the shade between blades
 uniform vec3 uGrassTip; // the lit tips, what a field shows from afar
 uniform vec3 uGrassTipB;
+uniform sampler2D uGrassCard; // vegetation/grassCard.ts: the real blades and weeds seen from above, mipmapped
+uniform float uGrassCardMeters; // its size on the ground
+uniform vec4 uGrassTuftOrigin; // as uGrassCardOrigin, in tufts (TUFT_METERS) and patches (PATCH_METERS)
+uniform vec4 uGrassTuftOrigin2;
+const float TUFT_METERS = 1.5; // tufts and patches a meadow shows from afar: big enough to read past the blades. TUNABLE
+const float PATCH_METERS = 6.0;
+const float TUFT_CONTRAST = 0.28; // how much lighter or darker they get. TUNABLE
+uniform vec4 uGrassCardOrigin; // the camera in picture tiles, split on the CPU in double: xy the fraction, zw the whole tile
+varying vec3 vFromEye; // chunk.vert.glsl
 uniform vec3 uGrassTintB; // the second hue, mixed by the same patches as the blades (grass.vert.glsl HUE_PATCH_METERS)
 uniform vec2 uGrassFade; // km from the eye: in from x to y, as the blades shrink away
 uniform float uGrassAmount; // Grass Density, 0 with grass off
@@ -189,6 +198,41 @@ float plantZoneShare(float raw, vec2 chunkUv) {
   float shore = aboveWater < 0.0 ? 0.0 : smoothstep(uPlantZones.z, uPlantZones.w, aboveWater);
   return peak * shore;
 }
+
+// Texture repetition removal (Quilez, "Texture Repetition", technique 1): each tile cell samples the picture at its
+// own random offset, blended by distance to the cell centers, with the same derivatives so mipmaps stay right.
+vec3 grassCardTile(vec2 uv, vec2 cellBase) {
+  vec2 cell = floor(uv) + cellBase; // the whole tile index, for each tile's own random offset
+  vec2 within = fract(uv);
+  vec2 dx = dFdx(uv);
+  vec2 dy = dFdy(uv);
+  vec3 sum = vec3(0.0);
+  float weights = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 g = vec2(float(i), float(j));
+      vec2 o = 0.5 * hash2(mod(cell + g, 4096.0)) + 0.5; // 0 to 1
+      vec2 r = g - within + o;
+      float w = exp(-5.0 * dot(r, r));
+      sum += w * textureGrad(uGrassCard, uv + o, dx, dy).rgb;
+      weights += w;
+    }
+  }
+  return sum / weights;
+}
+// Value noise from a camera-relative position plus its whole cell, so it stays fixed to the ground far from the origin;
+// faded where a cell gets smaller than a pixel, so it never sparkles (band-limiting).
+float tuftNoise(vec2 local, vec2 base) {
+  vec2 cell = floor(local);
+  vec2 f = fract(local);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  vec2 i = mod(cell + base, 4096.0);
+  float a = hash1(i), b = hash1(i + vec2(1.0, 0.0)), c = hash1(i + vec2(0.0, 1.0)), d = hash1(i + vec2(1.0, 1.0));
+  float n = mix(mix(a, b, u.x), mix(c, d, u.x), u.y) * 2.0 - 1.0;
+  float footprint = max(length(dFdx(local)), length(dFdy(local)));
+  return n * (1.0 - smoothstep(0.35, 0.7, footprint));
+}
+bool uGrassCard_on() { return uGrassCardMeters > 0.0 && textureSize(uGrassCard, 0).x > 1; }
 
 void main() {
   // A cut side's wall is only ever seen from outside; from inside it stands behind the ground, and far away the depth
@@ -371,10 +415,20 @@ void main() {
     // never stand on bare ground at the edge.
     float grassSuits = texture2D(uGrassMap, grassUv).b * plantZoneShare(elevationRaw, grassUv) * smoothstep(uGrassSlopeCos.x, uGrassSlopeCos.y, dot(rockNormal, up));
     grassSuits += 0.12 * clamp(perlinNoise(vWorldPosition.xz * 1000.0 / 6.0, 3.0) * 1.4, -1.0, 1.0);
-    float grassCover = smoothstep(0.2 - 0.5 * uGrassEdgeFade, 0.2 + 0.5 * uGrassEdgeFade, grassSuits) * uGrassAmount;
+    // The blades' own rule (grass.vert.glsl): their count times their height share, so the ground shows grass only where
+    // blades stand, never where they have thinned to nothing.
+    float grassCover = smoothstep(0.2 - 0.5 * uGrassEdgeFade, 0.2 + 0.5 * uGrassEdgeFade, grassSuits) * smoothstep(0.2 - 0.5 * uGrassEdgeFade, 0.2 + 2.0 * uGrassEdgeFade, grassSuits) * uGrassAmount;
     float far = smoothstep(uGrassFade.x, uGrassFade.y, distance(uCameraPosition, vWorldPosition));
     float hueMix = clamp(0.5 + 1.2 * perlinNoise(vWorldPosition.xz * 1000.0 / 25.0, 0.0), 0.0, 1.0);
-    vec3 grassColor = mix(mix(uGrassTint, uGrassTintB, hueMix), mix(uGrassTip, uGrassTipB, hueMix), far * FAR_TIP_SHARE);
+    // The real grass's picture, tiled without visible repeats; its mipmaps fade it to the grass's true average far away
+    // (blades, weeds and their gradients). The broad hue patches tint it, as they tint the blades.
+    vec3 hueTint = mix(uGrassTint, uGrassTintB, hueMix) / max(0.5 * (uGrassTint + uGrassTintB), vec3(1e-3));
+    vec3 grassColor = uGrassCard_on() ? grassCardTile(vFromEye.xz * 1000.0 / uGrassCardMeters + uGrassCardOrigin.xy, uGrassCardOrigin.zw) * hueTint : mix(mix(uGrassTint, uGrassTintB, hueMix), mix(uGrassTip, uGrassTipB, hueMix), far * FAR_TIP_SHARE);
+    // Tufts and patches a few meters across (darker and lighter, a touch of the second hue), so a far meadow keeps a grassy
+    // grain the eye can see, as the blades' centimeter detail averages away (Dana: trees read far, grass should too).
+    vec2 fromEye = vFromEye.xz * 1000.0;
+    float tufts = 0.6 * tuftNoise(fromEye / TUFT_METERS + uGrassTuftOrigin.xy, uGrassTuftOrigin.zw) + 0.4 * tuftNoise(fromEye / PATCH_METERS + uGrassTuftOrigin2.xy, uGrassTuftOrigin2.zw);
+    grassColor *= 1.0 + TUFT_CONTRAST * tufts;
     surfaceColor = mix(surfaceColor, grassColor, grassCover * mix(GRASS_UNDER, 1.0, far) * GRASS_TINT);
   }
   // Far forests (as engines show them past the trees' draw distance): the ground takes the canopy color where plants grow.

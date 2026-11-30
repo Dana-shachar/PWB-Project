@@ -195,13 +195,13 @@ export function treeColors(genes: TreeGenes, landColor: string): { canopyInner: 
 export const HUE_RANGE_MAX = 90; // the Color range slider's top, degrees
 export const FIREFLIES_MAX = 80; // the Fireflies slider's top, per full-grown tree. TUNABLE
 
-// How grown a tree reads, 0 to 1, from its height until the Trees track gives it an age: effects grow with it, so a
-// young tree glows faintly and has few fireflies (Dana, 2026-11-17). TUNABLE
-const FULL_GROWN_HEIGHT = 20;
-const SHRUB_FULL_GROWN = 6; // a shrub's limb length when full grown: a shrub is its limbs, its trunk stays a stub. TUNABLE
-export function growth(genes: TreeGenes): number {
-  const share = isShrub(genes.family) ? genes.limbLength / SHRUB_FULL_GROWN : genes.height / FULL_GROWN_HEIGHT;
-  return THREE.MathUtils.clamp(share, 0.2, 1);
+// How grown a plant reads, 0 to 1: effects grow with it, so a young plant glows faintly and has few fireflies (Dana,
+// 2026-11-17).
+// By the plant's own age, its size share against its adult (ageGenes), so trees and shrubs share one scale: an adult glows at
+// its full Glow. Absolute size made 8 to 15 m adult trees glow at about half while shrubs reached full (Dana, 2026-11-30).
+export type AgedGenes = TreeGenes & { age?: number }; // ageGenes' result: age 0 to 1, missing means full grown
+export function growth(genes: AgedGenes): number {
+  return THREE.MathUtils.clamp(THREE.MathUtils.lerp(YOUNG_SHARES.size, 1, genes.age ?? 1), 0.2, 1);
 }
 
 // What a just-sprouted plant keeps of its adult genes; age 0 to 1 blends to the adult. Twigs only from TWIGS_FROM.
@@ -210,12 +210,13 @@ const YOUNG_SHARES = { size: 0.2, limbs: 0.3, leaves: 0.25, leafSize: 0.5 };
 const TWIGS_FROM = 0.5;
 
 // The genes a plant has at this age (a share of full-grown): smaller, fewer limbs and leaves, no twigs when young.
-export function ageGenes(genes: TreeGenes, age: number): TreeGenes {
+export function ageGenes(genes: TreeGenes, age: number): AgedGenes {
   if (age >= 1) return genes;
   const share = (young: number) => THREE.MathUtils.lerp(young, 1, age);
   const size = share(YOUNG_SHARES.size);
   return {
     ...genes,
+    age,
     height: genes.height * size,
     trunkRadius: genes.trunkRadius * size,
     limbLength: genes.limbLength * size,

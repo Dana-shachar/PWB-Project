@@ -532,6 +532,12 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
         uGrassMap: { value: null },
         uGrassTint: { value: new THREE.Color() },
         uGrassTintB: { value: new THREE.Color() },
+        uGrassCard: { value: null },
+        uGrassCardMeters: { value: 8 },
+        uGrassCardOrigin: { value: new THREE.Vector4() },
+        uGlowScale: { value: 1 }, // chunk trees' glow by darkness
+        uGrassTuftOrigin: { value: new THREE.Vector4() },
+        uGrassTuftOrigin2: { value: new THREE.Vector4() },
         uGrassTip: { value: new THREE.Color() },
         uGrassTipB: { value: new THREE.Color() },
         uGrassFade: { value: new THREE.Vector2(0, 0) },
@@ -797,9 +803,9 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       }
       const grass = settings.biome.vegetation.grass;
       const grassMap = settings.biome.enabled && grass.enabled ? treeScatter.densityMap(settings.biome.vegetation) : null;
-      grassField.update(perspectiveCamera, ground, grass, grassMap, settings.landColor, settings.biome.treeSpecies, frameSeconds, atmosphereRef.current.wind);
+      grassField.update(rockRenderer, perspectiveCamera, ground, grass, grassMap, settings.landColor, settings.biome.treeSpecies, frameSeconds, atmosphereRef.current.wind);
       grassField.setFadeWidth(settings.propSettings.fadeWidth);
-      grassField.applyFarTint(material.uniforms, grassMap, grass); // past the blades, the grass color on the ground
+      grassField.applyFarTint(material.uniforms, grassMap, grass, perspectiveCamera); // past the blades, the grass color on the ground
     }
     const patchRenderer = new ChunkPatchRenderer(material, groundCaptureFragmentGlsl);
     const groundCapture = new GroundCapture(material.uniforms);
@@ -961,9 +967,19 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     // The walk map's image straight from its render target onto the canvas, under the map's box (voxel/chunkMap.ts).
     // The trees' glow halo on the chunk, as in the Tree view (trees/treeBloom.ts), drawing only the bloom layer.
     const treeBloom = new TreeBloom();
+    // At the Tree view's strength, full Glow on the chunk was barely visible at night (Dana, 2026-11-30): 1.5 at Glow 1,
+    // three.js's usual bloom strength. TUNABLE
+    const CHUNK_BLOOM_SCALE = 5;
+    const DAY_GLOW = 0.2; // Dana, 2026-11-30: glow shouldn't be that noticeable by day. TUNABLE
     const postRender = (renderer: THREE.WebGLRenderer, left: number, bottom: number, width: number, height: number) => {
       if (treeScatter.group.visible) {
-        treeBloom.setStrength(treeScatter.glow);
+        // A fixed strength: each leaf's own glow (its species' Glow) sets how much halo it gets, so plants share one
+        // scale; before, the strongest species set the halo for all (Dana: shrub glow far stronger than trees').
+        // Glow reads at night: by day it drops to DAY_GLOW of itself (the sky's own night factor, skyBrightness).
+        const nightGlow = THREE.MathUtils.lerp(1, DAY_GLOW, skyBrightness(material.uniforms.uLightIntensity.value as number));
+        material.uniforms.uGlowScale.value = nightGlow;
+        treeScatter.nightGlow = nightGlow;
+        treeBloom.setStrength(treeScatter.glow > 0 ? nightGlow : 0, CHUNK_BLOOM_SCALE);
         treeBloom.render(renderer, scene, perspectiveCamera, left, bottom, width, height, true);
       }
       if (!walkMode.active || !walkMapElement || walkMapElement.style.display === 'none') return;

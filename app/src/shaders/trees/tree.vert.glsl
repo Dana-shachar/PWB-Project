@@ -34,6 +34,7 @@ uniform float uSkipSteep; // 1 for trees, which skip ground steeper than uMaxSlo
 uniform float uMaxSlopeCos;
 uniform float uFadeWidth; // propSettings.ts fadeWidth
 varying float vLodPixels;
+varying float vDistanceFade; // 1 inside the draw distance's fade band start, 0 at its end: dissolved in tree.frag.glsl
 #endif
 
 // Crysis's waves (GPU Gems 3 ch. 16, listing 16-1): triangle waves smoothed by a cubic.
@@ -132,7 +133,9 @@ void main() {
       if (ground.aboveWater < 0.0 || (uSkipSteep > 0.5 && ground.normal.y < uMaxSlopeCos)) keep = 0.0;
     }
     vLodPixels = uPlantExtent * plantScale * uLodPixels / max(distance(cameraPosition, treeBase + vec3(0.0, 0.5 * uPlantHeight * plantScale, 0.0)), 1e-6);
-    float shown = keep * (1.0 - smoothstep((1.0 - uFadeWidth) * uDrawDistance, uDrawDistance, distance(cameraPosition, treeBase)));
+    // Past the fade start the plant dissolves (tree.frag.glsl), never shrinks (Dana: it read as shrinking, [B229]).
+    vDistanceFade = 1.0 - smoothstep((1.0 - uFadeWidth) * uDrawDistance, uDrawDistance, distance(cameraPosition, treeBase));
+    float shown = keep;
     world.xyz = treeBase + (world.xyz - treeBase) * shown;
     offset *= shown;
   #endif
