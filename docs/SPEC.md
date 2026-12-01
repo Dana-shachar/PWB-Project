@@ -764,19 +764,27 @@ IDs are assigned in date order and never reused, so `ISSUES.md` and `ROADMAP.md`
 
 - Shapes are convex hulls around 20 to 40 random points (three.js ConvexGeometry) in four families, bent by noise, with a flat base sunk 10% into the ground. Colors come from the ground's: a hue range picked on a rock-color bar and a Saturation share. Plain toon facets: grain, mottling and bands were removed (2026-11-14), since on flat faces they read as noise, stains or random patches. Surface texture is to be revisited. Dana.
 
+### [S102] Forests: territories, stands and clusters · `decided`
+**Decided:** 2026-11-30
+
+- Each species holds its own territories: a seeded simplex noise field per species (three.js `SimplexNoise`), sharpened so one species fills an area and mixes only at the borders.
+- Trees gather in stands with clearings between: one more noise field scales tree growth, past what the climate alone allows (Dana: it must read as a forest in walk mode), and in a stand's heart crowns overlap up to three times full cover. Shrubs keep the climate's spread and fill the open ground.
+- Within that, each species clusters by its Spread gene (a Thomas cluster process drawn by thinning), about six plants a cluster; Spread 0 is tight clumps, 1 near uniform.
+- A placement change keeps the old plants drawn until the new ones are ready, then swaps them in.
+
 ### [S101] Every scattered object shows by its size on screen · `decided`
 **Decided:** 2026-11-29
 
 - Rocks, trees and shrubs follow one rule (Dana: similar-size objects show the same way at a distance): each is drawn while it covers at least 4 pixels, within one shared Draw distance (3 km by default), as Unity's LOD groups cull by screen size. A tall tree shows farther than a small rock, whatever the type.
 - One Distance fade sets how gradually they all fade out, in Scene > View beside the Draw distance. Between a plant's own detail levels the dissolve stays a fixed narrow band.
-- Past the plants, the ground carries the far forest and grass colors. Grass blades have their own fixed reach (50 m) for cost.
+- Past the plants, the ground carries the far forest and grass colors. Grass blades have their own fixed reach (200 m) for cost.
 
 ### [S100] Grass is drawn near the camera from the density map, and on the ground past it · `decided`
 **Decided:** 2026-11-30
 
 - Blades follow Ghost of Tsushima's procedural grass (GDC 2021) in WebGL's form from SimonDev's `Quick_Grass` (MIT): fixed patches around the eye, one shared blade set per detail level, each blade's ground, density, clump and Bezier shape found in the vertex shader. Only which patches draw changes as the eye moves; sliders change shader values only.
 - Where it grows comes from the trees' density map (a grass channel: the life grid's inputs, thinned in the trees' shade, as Horizon Zero Dawn places undergrowth as the trees' inverse), and toward slopes (Unreal's slope-weighted grass), peaks and shores. At its edges it gets shorter and sparser over a noise-broken band (Edge fade); inside, cover is full (Dana: "very dense where it appears").
-- Two detail levels to 50 m, each blending into the next; under and past the blades the ground takes the grass color, as Ghost of Tsushima's far texture does.
+- Four detail levels to 200 m (every 1, 2, 4, 8 blades, each spread across its block), each blending into the next; under and past the blades the ground takes the grass color, as Ghost of Tsushima's far texture does.
 - Weeds are a share of taller, broader blades in their own hue. Colors turn from the trees' and shrubs' average canopy hue (Dana), in the land's saturation and lightness; a darker base, a lighter tip in its own hue near the top.
 - Life takes its sunlight from straight above, not the scene's light, so the light is look-only. The sky, haze and sky fill dim with Light intensity (night), as sky models follow the sun's strength.
 

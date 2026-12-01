@@ -287,6 +287,18 @@
 - Used (`trees/treeBloom.ts`): leaves and fireflies on layer 1; the leaves draw only their glow in that pass, so only the glow spreads. Unlike the example, only the pass's blurred halo (its `renderTargetsHorizontal[0]`) is added, since its final step adds the halo onto the sharp input too, and the view already has the sharp glow: added twice, glowing parts clipped to white. The glow image is half the view's resolution, as engines build bloom from a smaller image. Measured in the Tree view at 120 Hz: at full resolution 13 of 240 frames took over 12 ms, at half none, the same as with bloom off. The three.js source read from the installed package, 2026-11-17.
 - *[UnrealBloomPass docs](https://threejs.org/docs/pages/UnrealBloomPass.html) · [selective bloom thread](https://discourse.threejs.org/t/selective-unrealbloompass-issues/9331). Search results 2026-11-17*
 
+**Stateless particles** · Lutz Latta, "Building a Million Particle System" (GDC 2004) · `method used`
+- A particle's state is worked out from its birth time and its own random numbers each frame, with nothing stored or updated on the CPU.
+- Used: each firefly's lives (flare, fade, dark, then its next spot) in `trees/treeLights.ts`. Recalled, not re-read: flagged.
+
+**Thinning an inhomogeneous point process** · Lewis and Shedler, 1979 · `method used`
+- Points drawn at a bounding rate, each kept with probability rate here over the bound, give a point process of any varying rate.
+- Used: plants kept by their species' cluster intensity (`clusterIntensity` in `vegetation/treeScatter.ts`). Recalled, not re-read: flagged.
+
+**Simplex noise** · three.js `examples/jsm/math/SimplexNoise.js`, after Gustavson, "Simplex noise demystified" · `method used`
+- Smooth seeded 2D noise on the CPU, shipped with three.js.
+- Used: species territories and forest stands (`territoryShares`, `standFactor` in `vegetation/treeScatter.ts`). Source read from the installed package, 2026-11-30.
+
 **Floating lights as points** · three.js `Points`, `threejs-fireflies` · `method used`
 - A points cloud with a custom shader, additive blending and depth writing off, drifting by a time uniform.
 - Used for fireflies around canopies (`trees/treeLights.ts`), near the camera only, most of them just outside the canopy's box as an ellipsoid.

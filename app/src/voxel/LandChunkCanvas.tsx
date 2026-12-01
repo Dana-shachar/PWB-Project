@@ -970,7 +970,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     // At the Tree view's strength, full Glow on the chunk was barely visible at night (Dana, 2026-11-30): 1.5 at Glow 1,
     // three.js's usual bloom strength. TUNABLE
     const CHUNK_BLOOM_SCALE = 5;
-    const DAY_GLOW = 0.2; // Dana, 2026-11-30: glow shouldn't be that noticeable by day. TUNABLE
+    const DAY_GLOW = 0.45; // Dana, 2026-11-30: glow shouldn't be that noticeable by day. TUNABLE
     const postRender = (renderer: THREE.WebGLRenderer, left: number, bottom: number, width: number, height: number) => {
       if (treeScatter.group.visible) {
         // A fixed strength: each leaf's own glow (its species' Glow) sets how much halo it gets, so plants share one

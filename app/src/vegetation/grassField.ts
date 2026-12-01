@@ -27,13 +27,14 @@ const BLADE_WIDTH = 0.1; // meters at the base, thick and simple (No Man's Sky's
 const LEVELS = [
   { patch: PATCH_METERS, stride: 1, segments: 7, until: 15 }, // Tsushima: 15 vertices near
   { patch: PATCH_METERS, stride: 2, segments: 3, until: 50 }, // 7 far
-  { patch: 4 * PATCH_METERS, stride: 4, segments: 3, until: 120 }, // Dana: a third level, so grass doesn't flatten all of a sudden
+  { patch: 4 * PATCH_METERS, stride: 4, segments: 3, until: 120 },
+  { patch: 4 * PATCH_METERS, stride: 8, segments: 3, until: 200 }, // Dana: reaching 200 m; each step drops at most 4x the blades, as Tsushima's levels
 ];
 // Past the blades the ground takes the grass color (Ghost of Tsushima's far LOD texture, applyFarTint): single-triangle
 // blades to 250 m cost 19 ms of GPU, tiny far triangles being slow (measured 2026-11-28).
 const DRAW_METERS = LEVELS[LEVELS.length - 1].until; // blades shrink away over the last fifth
 const BLOCK_METERS = 4 * PATCH_METERS; // placement walks blocks of this size, split into patches near the eye
-const TINT_FROM = 0.4; // the ground's grass color turns from the shade under blades toward the tips' from this share of the draw distance. TUNABLE
+const TINT_FROM = 0.1; // the ground's grass color turns from the shade under blades toward the tips' from this share of the draw distance. TUNABLE
 // Grass fades out with slope between these angles (as Unreal's landscape grass weights by slope), never a hard cut. TUNABLE
 const SLOPE_COS = new THREE.Vector2(Math.cos(THREE.MathUtils.degToRad(60)), Math.cos(THREE.MathUtils.degToRad(35)));
 const RECHECK_METERS = 1; // which patches draw is rechecked after the eye moves this far
@@ -79,8 +80,10 @@ function bladeSpots(): Float32Array {
       spots[index] = (i + random()) * cell;
       spots[index + 1] = (j + random()) * cell;
       spots[index + 2] = random();
-      // How many coarser levels keep it: 0 only the finest, 1 the middle too, 2 every level.
-      spots[index + 3] = i % LEVELS[2].stride === 0 && j % LEVELS[2].stride === 0 ? 2 : i % LEVELS[1].stride === 0 && j % LEVELS[1].stride === 0 ? 1 : 0;
+      // How many coarser levels keep it: 0 only the finest, up to LEVELS.length - 1 for every level.
+      let keptBy = 0;
+      while (keptBy + 1 < LEVELS.length && i % LEVELS[keptBy + 1].stride === 0 && j % LEVELS[keptBy + 1].stride === 0) keptBy++;
+      spots[index + 3] = keptBy;
     }
   }
   return spots;
@@ -138,7 +141,7 @@ export class GrassField {
       uBladeHeight: { value: 0.5 },
       uDrawMeters: { value: DRAW_METERS },
       uBladeWidth: { value: BLADE_WIDTH },
-      uDetailMeters: { value: new THREE.Vector2(LEVELS[0].until, LEVELS[1].until) },
+      uDetailMeters: { value: new THREE.Vector3(LEVELS[0].until, LEVELS[1].until, LEVELS[2].until) },
       uPatchMeters: { value: PATCH_METERS },
       uSpotMeters: { value: PATCH_METERS / BLADE_GRID },
       uSlopeCos: { value: SLOPE_COS },
@@ -219,7 +222,7 @@ export class GrassField {
         const near = this.nearestMeters(eye, i * blockKm, j * blockKm, blockKm);
         if (near > DRAW_METERS) continue;
         if (near > LEVELS[1].until) {
-          this.place(camera, ground, i * blockKm, j * blockKm, blockKm, 2, bladeHeight);
+          this.place(camera, ground, i * blockKm, j * blockKm, blockKm, near > LEVELS[2].until ? 3 : 2, bladeHeight);
           continue;
         }
         const finestKm = PATCH_METERS * KM;

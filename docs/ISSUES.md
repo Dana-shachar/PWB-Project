@@ -1771,17 +1771,55 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 **✅ Fixed 2026-11-30** · **Where:** `growth` and `ageGenes` in `trees/treeGenes.ts`
 - Measured: growth was absolute size (trees against 20 m, shrubs against 6 m limbs), so 8 to 15 m adult trees glowed at about half their Glow while shrubs reached full. Growth is now the plant's own age; adults glow at their Glow in both views. Fireflies' counts use it too.
 
-### [B235] Fireflies: Fireflies slider did nothing; too big and bright · `wrong but workable`
-**🟡 Fix built, not tested by Dana** · **Where:** `speciesKeys`, `syncSpecies`, `placeFireflies` in `vegetation/treeScatter.ts`, `trees/treeLights.ts`
-- The gene was in neither species key, so no change reached the chunk; now it rebuilds only the fireflies. Measured: fireflies went only on full-detail plants (600 px), 0 of 20,034 at the usual spot; now on every drawn plant within 40 m. Half size and brightness on the chunk, out of the glow halo, faint by day.
+### [B235] Fireflies: slider did nothing, then none placed, then everywhere and too fast · `wrong but workable`
+**✅ Fixed 2026-11-30** · **Where:** `placeFireflies` in `vegetation/treeScatter.ts`, `trees/treeLights.ts`
+- None placed: the 40 m reach was measured in 3D from each plant's stored center, whose height is the coarse map's, up to 244 m off the drawn ground. Now measured flat along the ground.
+- Everywhere and too fast: drift was a share of leaf size, which on chunk trees came to 7.6 to 7.9 m at about 5 m/s. On the chunk it's now capped at 1 m and a quarter of the speed (`FIREFLY_DRIFT_METERS`, `FIREFLY_DRIFT_SPEED`).
+- Each firefly now flares, fades, stays dark and returns at another of its 4 spots on the canopy, worked out on the GPU from the clock (stateless particles).
+- Still open: barely visible, `[B241]`.
 
 ### [B236] The species' Spread slider does nothing · `wrong but workable`
-**🔴 Open** · **Where:** `generate` in `vegetation/treeScatter.ts`
-- Saved and shown but never read by placement. To wire up with the forest variety plan (ROADMAP).
+**✅ Fixed 2026-11-30** · **Where:** `generate`, `clusterIntensity` in `vegetation/treeScatter.ts`
+- Spread now sets how tight each species' clusters are (a Thomas cluster process drawn by thinning). Cluster spacing comes from each species' own density: with a fixed 40 m spacing each cluster held under one plant and nothing clustered (Clark-Evans ratio 0.97 to 1.2); now 0.86 to 1.0 at Spread 0.3. Spread 0 and 1 not yet tested.
 
 ### [B237] Far grass picture: on bare ground and jittering · `wrong but workable`
 **🟡 Fix built, not tested by Dana** · **Where:** the grass block in `shaders/terrain/chunk.frag.glsl`, `vegetation/grassField.ts`
 - The ground's cover followed a looser rule than the blades; now the blades' own count times height. The picture was placed by world position, which rounds to about 12 cm far from the origin; now camera-relative (`vFromEye`, `uGrassCardOrigin`). Far tufts and patches (1.5 m, 6 m) added so a far meadow keeps a visible grain.
+- 2026-11-30, the sharp line where blades thin out: it was the switch from every second blade to every eighth at one patch edge (16 times fewer), and the eighth blades sat on a near-regular grid that read as rows of dots. Now four levels (every 1, 2, 4, 8 blades; at most 4 times fewer per step), each kept blade spread across its whole block, and a wider blend between levels (`LOD_BLEND` 0.6). Dana: looks better. Still open: the far ground between blades reads pale, not grass.
+
+### [B238] Glow slider re-placed the whole forest · `wrong but workable`
+**🟡 Fix built, not tested** · **Where:** `syncSpecies`, `mapVersion` in `vegetation/treeScatter.ts`
+- A look change bumped the species version, which tree placement watches, so every Glow or hue change re-placed all trees (Dana: "it adds trees in the distance"). Now a separate `lookVersion` that only the maps follow. Cause confirmed in code, not on screen.
+
+### [B239] Everything lags in walk mode: the ground again · `blocks work`
+**🔴 Open, cause narrowed** · **Where:** the drawn ground, `voxel/ChunkPatchRenderer.ts` (same family as `[B219]`)
+- Not the grass: hiding all grass (blades and its ground color) left the frame at 21.1 ms both ways, and the blades past 120 m cost about 1 ms. Not the animation clock: wind, plants and clouds advance in real time.
+- Measured by hiding one part at a time (mean frame time, three rounds): the ground takes the frame from 23.2 ms to 8.3 ms; water 1.4 ms, sky 0.5, trees, shrubs and grass about 0. Switching off the ground's shadows, biome color, moss and grass color changed nothing, and half resolution saved only 5 ms, so it is the ground's geometry (331 pieces, about 509k triangles), likely `[B219]`'s open far triangles.
+- The glow halo adds about 5 ms (a second scene draw and 15 blur passes).
+- The Debug view's Timing read 37 to 50 ms for the same still view and about twice the real frame time on this Mac, so it can't settle parts of a few ms.
+- Dana, 2026-11-30, after the forest round: animation still looks stuck, uneven frames. Measured standing still: 21 to 23 ms average with frames up to 40 ms.
+- Made worse by the forest round (`[S102]`), Dana's readout at 20:11: frame 57.6 ms (17 fps), 800 plants at middle detail and 2.93 million triangles (135 and 509k before), sun shadows 23.7 ms (every drawn plant also draws into the shadow map). Fix this first.
+- Next: hide one ground detail level at a time to find which holds the cost.
+
+### [B240] Parts of a near tree flicker · `wrong but workable`
+**🔴 Open, unmeasured** · **Where:** suspects `lodFade.glsl` (two detail levels drawn together during their dissolve), overlapping leaf parts fighting for depth, or the new distance-fade dither
+- Dana, 2026-11-30: a close tree's leaves and limbs flicker in patches. ![](screenshots/2026-11-30-tree-flicker.png)
+
+### [B241] Fireflies barely visible · `wrong but workable`
+**🔴 Open, unmeasured** · **Where:** `trees/treeLights.ts`, `FIREFLY_SIZE` and the brightness in `vegetation/treeScatter.ts`
+- Dana, 2026-11-30, after the fixes in `[B235]`: she barely sees them. Suspects: the size halved on the chunk, the day dimming, the new dark gap in each life.
+
+### [B242] A 72 ms frame when placement swaps in · `minor`
+**🔴 Open** · **Where:** the swap in `TreeScatter.update`, `vegetation/treeScatter.ts`
+- Measured once during a full rerun; placement work itself stays under 7.3 ms a frame, so the hitch is elsewhere (the swap's instance writes, the map rebuild, or garbage collection).
+
+### [B243] Stands and clearings are the same on every planet · `minor`
+**🔴 Open** · **Where:** `standNoise` in `vegetation/treeScatter.ts`
+- The stand field's seed is a constant; it should come from the planet's seed.
+
+### [B244] Glow sliders don't work at night · `wrong but workable`
+**🔴 Open, not reproduced** · **Where:** `uGlow`, `uGlowScale` in `shaders/trees/tree.frag.glsl`, `postRender` in `voxel/LandChunkCanvas.tsx`
+- Dana, 2026-11-30, at night. By day, typing Glow 1 for a species changed its 18 drawn leaf parts at once and full glow shows clearly up close; her case (night, dragging the slider) is still to rerun.
 
 ## 🏗️ Architecture
 

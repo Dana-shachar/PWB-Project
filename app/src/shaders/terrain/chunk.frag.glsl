@@ -64,7 +64,7 @@ uniform float uGrassAmount; // Grass Density, 0 with grass off
 uniform float uGrassEdgeFade; // grass.vert.glsl's uEdgeFade
 uniform vec2 uGrassSlopeCos; // grass.vert.glsl's uSlopeCos: gone at x, full at y
 const float GRASS_TINT = 0.9; // how much the grass color covers the ground where grass fully covers it, far away. TUNABLE
-const float FAR_TIP_SHARE = 0.6; // from afar the field shows mostly its tips over some shade. TUNABLE
+const float FAR_TIP_SHARE = 0.7; // far away the ground turns toward the blades' lit color, as they're seen from the side (Dana: blend with the blades). TUNABLE
 const float GRASS_UNDER = 1.0; // and under the blades, so no bare ground shows between them (Tsushima, Quick_Grass). TUNABLE
 const float CANOPY_TINT = 0.8; // how much the far tint covers the ground where plants fully cover it. TUNABLE
 uniform vec3 uPatchColor;
@@ -423,7 +423,7 @@ void main() {
     // The real grass's picture, tiled without visible repeats; its mipmaps fade it to the grass's true average far away
     // (blades, weeds and their gradients). The broad hue patches tint it, as they tint the blades.
     vec3 hueTint = mix(uGrassTint, uGrassTintB, hueMix) / max(0.5 * (uGrassTint + uGrassTintB), vec3(1e-3));
-    vec3 grassColor = uGrassCard_on() ? grassCardTile(vFromEye.xz * 1000.0 / uGrassCardMeters + uGrassCardOrigin.xy, uGrassCardOrigin.zw) * hueTint : mix(mix(uGrassTint, uGrassTintB, hueMix), mix(uGrassTip, uGrassTipB, hueMix), far * FAR_TIP_SHARE);
+    vec3 grassColor = uGrassCard_on() ? mix(grassCardTile(vFromEye.xz * 1000.0 / uGrassCardMeters + uGrassCardOrigin.xy, uGrassCardOrigin.zw) * hueTint, mix(uGrassTip, uGrassTipB, hueMix), far * FAR_TIP_SHARE) : mix(mix(uGrassTint, uGrassTintB, hueMix), mix(uGrassTip, uGrassTipB, hueMix), far * FAR_TIP_SHARE);
     // Tufts and patches a few meters across (darker and lighter, a touch of the second hue), so a far meadow keeps a grassy
     // grain the eye can see, as the blades' centimeter detail averages away (Dana: trees read far, grass should too).
     vec2 fromEye = vFromEye.xz * 1000.0;

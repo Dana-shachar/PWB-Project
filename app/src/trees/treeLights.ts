@@ -15,10 +15,18 @@ const RATE_MAX = 4.4;
 const OUTSIDE_SHARE = 0.67; // share floating just outside the canopy; the rest glint among the leaves. TUNABLE
 const SHELL_MIN = 0.6; // outside ones sit this many canopy radii from its center, up to SHELL_MAX (Dana: closer to their plant). TUNABLE
 const SHELL_MAX = 0.95;
+// Each firefly lives again and again (stateless GPU particles, Latta, GDC 2004): it flares, fades, stays dark, then
+// returns at its next spot. Lengths in seconds and shares of a life. TUNABLE
+const SPOTS_PER_FIREFLY = 4;
+const LIFE_MIN = 4;
+const LIFE_MAX = 10;
+const FLARE_SHARE = 0.1; // the quick rise
+const DARK_SHARE = 0.2; // the gap before it returns elsewhere
 
 const vertexShader = `
 uniform float uTime;
 uniform float uDrift;
+uniform float uDriftSpeed; // 1 in the Tree view; the chunk slows it (treeScatter.ts)
 uniform float uSize;
 uniform float uTreeSize;
 uniform float uDetailNear;
@@ -26,20 +34,30 @@ uniform float uDetailFar;
 attribute float aSeed;
 attribute float aSize; // half to double, mostly small
 attribute float aHue; // this one's hue turn, radians
-attribute float aRate; // its own pulse speed
+attribute float aRate; // its own flicker speed
+attribute vec3 aSpotB; // its other spots, one per life in turn (position is the first)
+attribute vec3 aSpotC;
+attribute vec3 aSpotD;
+attribute float aLife; // seconds one life lasts
 varying float vPulse;
 varying float vNear;
 varying float vHue;
 void main() {
   float phase = aSeed * 6.2832;
-  vec3 drift = vec3(sin(uTime * 0.74 + phase), sin(uTime * 0.58 + phase * 1.7) * 0.6, cos(uTime * 0.62 + phase * 2.3)); // twice the first build's speed
+  float age = uTime / aLife + aSeed * ${SPOTS_PER_FIREFLY.toFixed(1)};
+  float life = fract(age);
+  float turn = mod(floor(age), ${SPOTS_PER_FIREFLY.toFixed(1)});
+  vec3 spot = turn < 0.5 ? position : turn < 1.5 ? aSpotB : turn < 2.5 ? aSpotC : aSpotD;
+  float driftTime = uTime * uDriftSpeed;
+  vec3 drift = vec3(sin(driftTime * 0.74 + phase), sin(driftTime * 0.58 + phase * 1.7) * 0.6, cos(driftTime * 0.62 + phase * 2.3)); // twice the first build's speed
   // Camera-relative (modelViewMatrix is built in double precision on the CPU), as the trees ([B218]): through world
   // positions hundreds of km out, the small drift was rounded into jumps on the chunk.
-  vec4 view = modelViewMatrix * vec4(position + drift * uDrift, 1.0);
+  vec4 view = modelViewMatrix * vec4(spot + drift * uDrift, 1.0);
   gl_Position = projectionMatrix * view;
-  // The pulse is the opacity: each fades from faint to full at its own speed, dim more often than bright.
-  float wave = 0.5 + 0.5 * sin(uTime * aRate + phase * 3.0);
-  vPulse = wave * wave;
+  // The opacity: a quick flare, a slow fade, then dark until the next life; a light flicker on top.
+  float lit = life / (1.0 - ${DARK_SHARE.toFixed(2)});
+  float envelope = lit >= 1.0 ? 0.0 : smoothstep(0.0, ${FLARE_SHARE.toFixed(2)}, lit) * (1.0 - smoothstep(${FLARE_SHARE.toFixed(2)}, 1.0, lit));
+  vPulse = envelope * (0.85 + 0.15 * sin(uTime * aRate + phase * 3.0));
   gl_PointSize = uSize * aSize * (0.85 + 0.3 * vPulse) * projectionMatrix[1][1] * 300.0 / max(-view.z, 1e-3);
   float sizes = length(view.xyz) / max(uTreeSize, 1e-3);
   vNear = 1.0 - smoothstep(uDetailNear, uDetailFar, sizes);
@@ -64,7 +82,7 @@ void main() {
   if (d > 1.0) discard;
   float core = smoothstep(0.22, 0.0, d);
   float halo = (0.2 / (d + 0.2) - 0.2 / 1.2) * (1.0 - d * d);
-  float light = (core * 0.8 + halo * 1.6) * mix(0.1, 1.0, vPulse) * vNear * uBrightness;
+  float light = (core * 0.8 + halo * 1.6) * vPulse * vNear * uBrightness;
   vec3 color = mix(hueRotate(uColor, vHue), vec3(1.0), core * 0.25); // the core whitens a little toward its center
   gl_FragColor = vec4(color * light, 1.0);
 }`;
@@ -91,7 +109,8 @@ export function applyFireflies(tree: AlienTree, genes: TreeGenes, color: THREE.C
   const sizes = new Float32Array(count);
   const hues = new Float32Array(count);
   const rates = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
+  // A spot by today's rules: near a leaf spot, most just outside the canopy's ellipsoid.
+  const pickSpot = (): THREE.Vector3 => {
     const spot = spots[Math.floor(random() * spots.length)];
     const point = new THREE.Vector3(spot.origin.x + (random() - 0.5) * genes.leafSize, spot.origin.y + (random() - 0.2) * genes.leafSize, spot.origin.z + (random() - 0.5) * genes.leafSize);
     if (random() < OUTSIDE_SHARE && !canopy.isEmpty()) {
@@ -102,9 +121,14 @@ export function applyFireflies(tree: AlienTree, genes: TreeGenes, color: THREE.C
       point.copy(center).add(out);
       point.y = Math.max(point.y, 0.2 * genes.leafSize);
     }
-    positions[i * 3] = point.x;
-    positions[i * 3 + 1] = point.y;
-    positions[i * 3 + 2] = point.z;
+    return point;
+  };
+  const others = [new Float32Array(count * 3), new Float32Array(count * 3), new Float32Array(count * 3)];
+  const lives = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    pickSpot().toArray(positions, i * 3);
+    for (const other of others) pickSpot().toArray(other, i * 3);
+    lives[i] = LIFE_MIN + random() * (LIFE_MAX - LIFE_MIN);
     seeds[i] = random();
     sizes[i] = 0.5 + 1.5 * random() ** 2; // half to double, mostly small
     hues[i] = THREE.MathUtils.degToRad((random() * 2 - 1) * HUE_SPREAD);
@@ -116,6 +140,10 @@ export function applyFireflies(tree: AlienTree, genes: TreeGenes, color: THREE.C
   geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
   geometry.setAttribute('aHue', new THREE.BufferAttribute(hues, 1));
   geometry.setAttribute('aRate', new THREE.BufferAttribute(rates, 1));
+  geometry.setAttribute('aSpotB', new THREE.BufferAttribute(others[0], 3));
+  geometry.setAttribute('aSpotC', new THREE.BufferAttribute(others[1], 3));
+  geometry.setAttribute('aSpotD', new THREE.BufferAttribute(others[2], 3));
+  geometry.setAttribute('aLife', new THREE.BufferAttribute(lives, 1));
   const material = new THREE.ShaderMaterial({
     vertexShader,
     fragmentShader,
@@ -125,6 +153,7 @@ export function applyFireflies(tree: AlienTree, genes: TreeGenes, color: THREE.C
     uniforms: {
       uTime: { value: 0 },
       uDrift: { value: DRIFT * genes.leafSize },
+      uDriftSpeed: { value: 1 },
       uSize: { value: POINT_SIZE * genes.leafSize },
       uColor: { value: color.clone() },
       uBrightness: { value: 1 },

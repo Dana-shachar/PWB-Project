@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SimplexNoise } from 'three/examples/jsm/math/SimplexNoise.js';
 import { MIN_SCREEN_PIXELS } from '../props/propSettings';
 import { AlienTree } from '../trees/alienTree';
 import { ageGenes, applyTreeGenes, isShrub, treeColors, type TreeGenes, type TreeSpecies } from '../trees/treeGenes';
@@ -53,6 +54,22 @@ const triangleCount = (geometry: THREE.BufferGeometry) => (geometry.index?.count
 const MIN_PIXELS = MIN_SCREEN_PIXELS; // smaller than this on screen is never drawn, as rocks (propSettings.ts)
 const RECHECK_METERS = 3; // levels are rechecked after the eye moves this far, not every frame. TUNABLE
 const FULL_COVER = 0.85; // crowns per area at full density: a closed canopy with gaps. Inferred, TUNABLE
+// Clusters by each species' Spread ([B236]): a Thomas cluster process (REFERENCES, as the rocks') given as its intensity,
+// Gaussian bumps around jittered parents with a mean of 1, drawn by thinning (Lewis and Shedler 1979). TUNABLE
+const CLUSTER_PLANTS = 6; // plants per cluster at full vigor: sets each species' parent spacing from its own density
+const CLUSTER_SIGMA_SHARE = [0.1, 0.5]; // a cluster's spread in parent spacings at Spread 0 (tight clumps) and 1 (near uniform)
+const MAX_INTENSITY = 6; // thinning's bound: the densest a cluster's core gets against the mean
+const PARENT_REACH = 2; // parent cells searched each way: three spreads at the widest
+// Territories: each species' own simplex noise field (three.js SimplexNoise, Gustavson), sharpened so one species holds
+// an area and mixes only at the borders, as the BIOME-PLAN's species areas. TUNABLE
+const TERRITORY_METERS = 400; // a territory's rough size
+const TERRITORY_SHARPNESS = 8; // higher: purer stands, narrower mixed borders (4 measured 56% one species per 100 m)
+// Stands and clearings: one more noise field scales tree vigor, dense forest where high, open ground where low (Horizon
+// Zero Dawn's density maps times noise; Houdini Scatter's density). Trees per 100 m were 6 without it. TUNABLE
+const STAND_METERS = 250; // a stand's rough size
+const CLEARING_SHARE = 0.35; // the field's low share left as clearings
+const STAND_BOOST = 8; // vigor at a stand's heart against the climate's alone, capped at full cover
+const STAND_CROWDING = 3; // trees per full cover at a stand's heart: crowns overlap there, as in a real forest (Dana: more trees)
 const MAX_SLOPE_COS = Math.cos(THREE.MathUtils.degToRad(45)); // steeper ground holds no trees; shrubs take cliffs. TUNABLE
 const SHRUB_SHADE_TOLERANCE = 0.4; // Makowski's s_tol for shrubs: their growth under a closed canopy. Inferred, TUNABLE
 const GRASS_SHADE_TOLERANCE = 0.25; // grass under a closed canopy: undergrowth as the trees' inverse (Horizon Zero Dawn). Inferred, TUNABLE
@@ -61,6 +78,10 @@ const SIZE_SPREAD = 0.25; // each plant's size, ± this share. TUNABLE
 // Fireflies on the chunk: plants within this reach carry them; half the Tree view's size and brightness. TUNABLE
 const FIREFLY_REACH_KM = 0.04;
 const FIREFLY_SIZE = 0.5;
+// On chunk trees leaves are meters wide, so the Tree view's drift (a share of leaf size) swept meters at about 5 m/s (Dana:
+// everywhere, too fast). Capped here in meters and slowed. TUNABLE
+const FIREFLY_DRIFT_METERS = 1;
+const FIREFLY_DRIFT_SPEED = 0.25;
 const FIREFLY_BRIGHTNESS = 0.5;
 const SINK_SHARE = 0.02; // sunk into the ground by this share of its height, so slopes show no gap. TUNABLE
 
@@ -117,8 +138,56 @@ interface TilePlants {
   j: number;
   layoutKey: number;
   plants: Plant[];
+  previous: Plant[] | null; // the last layout's plants, still drawn until this one's job finishes (swap in when done)
   job: Iterator<void, Plant[] | null> | null; // placement in progress, a few cells per frame
   distance: number; // km across the ground from the eye to the tile's center
+}
+
+// A species' own seed from its id, so its clusters sit in their own places whatever the species order.
+function speciesSeed(id: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
+  return hash >>> 0;
+}
+
+// The cluster intensity at a chunk point in meters, mean 1: the sum of Gaussian bumps around nearby parents, one per
+// parent cell at a seeded spot, scaled by the cell area (Thomas process).
+function clusterIntensity(seed: number, xMeters: number, zMeters: number, sigma: number, spacing: number): number {
+  const cellI = Math.floor(xMeters / spacing);
+  const cellJ = Math.floor(zMeters / spacing);
+  const twoSigmaSq = 2 * sigma * sigma;
+  let sum = 0;
+  for (let dj = -PARENT_REACH; dj <= PARENT_REACH; dj++) {
+    for (let di = -PARENT_REACH; di <= PARENT_REACH; di++) {
+      const random = seededRandom((((cellI + di) * 73856093) ^ ((cellJ + dj) * 19349663) ^ seed) >>> 0);
+      const parentX = (cellI + di + random()) * spacing;
+      const parentZ = (cellJ + dj + random()) * spacing;
+      sum += Math.exp(-((xMeters - parentX) ** 2 + (zMeters - parentZ) ** 2) / twoSigmaSq);
+    }
+  }
+  return (sum * spacing * spacing) / (Math.PI * twoSigmaSq);
+}
+
+// Each species' share of a spot by its territory field: weights from its own noise, normalized to 1.
+const territoryNoise = new Map<string, SimplexNoise>();
+function territoryShares(list: [string, unknown][], xMeters: number, zMeters: number): number[] {
+  const weights = list.map(([id]) => {
+    let noise = territoryNoise.get(id);
+    if (!noise) {
+      noise = new SimplexNoise({ random: seededRandom(speciesSeed(id) ^ 0x5bd1e995) });
+      territoryNoise.set(id, noise);
+    }
+    return (0.5 + 0.5 * noise.noise(xMeters / TERRITORY_METERS, zMeters / TERRITORY_METERS)) ** TERRITORY_SHARPNESS;
+  });
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  return weights.map((weight) => (total > 0 ? weight / total : 1 / list.length));
+}
+
+// How forested a spot is, 0 in a clearing to 1 at a stand's heart, from a chunk-wide noise field.
+const standNoise = new SimplexNoise({ random: seededRandom(0x2545f491) });
+function standFactor(xMeters: number, zMeters: number): number {
+  const field = 0.5 + 0.5 * standNoise.noise(xMeters / STAND_METERS, zMeters / STAND_METERS);
+  return THREE.MathUtils.smoothstep(field, CLEARING_SHARE, CLEARING_SHARE + 0.3);
 }
 
 // What tree placement and the density map read from the settings: grass's own settings leave both alone.
@@ -192,6 +261,7 @@ export class TreeScatter {
   private drawnVersion = -1;
   private drawnCenter = new THREE.Vector3();
   private speciesVersion = 0;
+  private lookVersion = 0; // a look-only change (hues, Glow): the maps follow it, placement doesn't
   private syncedList: TreeSpecies[] | null = null;
   private skipReason: 'steep' | 'water' | 'zone' = 'steep';
   private cappedTiles = 0;
@@ -324,7 +394,7 @@ export class TreeScatter {
     for (const entry of this.species.values()) for (const model of entry.models) for (const tree of model.trees) updateTreeWind(tree, time, wind);
     for (const material of this.fireflyMaterials.values()) {
       material.uniforms.uTime.value = time;
-      material.uniforms.uBrightness.value = FIREFLY_BRIGHTNESS * this.nightGlow;
+      material.uniforms.uBrightness.value = FIREFLY_BRIGHTNESS * (0.5 + 0.5 * this.nightGlow); // still seen by day, full at night
     }
     this.fireflies.visible = this.group.visible;
     if (this.fireflyVersion !== this.speciesVersion) this.placeFireflies(); // also after a firefly-only change (-1)
@@ -363,7 +433,18 @@ export class TreeScatter {
     }
     for (const [key, tile] of this.tiles) {
       if (wanted.has(key) && tile.layoutKey === layoutKey) continue;
+      if (wanted.has(key)) {
+        // A new layout: the old plants stay drawn while the new ones are placed, then swap in (never an empty forest).
+        if (!tile.previous) tile.previous = tile.plants;
+        else this.hideAll(tile.plants);
+        tile.plants = [];
+        tile.layoutKey = layoutKey;
+        tile.skips = { steep: 0, water: 0, zone: 0, trunk: 0 };
+        tile.job = this.generate(tile.i, tile.j, tilesAcross, ground, settings, tile.skips);
+        continue;
+      }
       this.hideAll(tile.plants);
+      if (tile.previous) this.hideAll(tile.previous);
       this.tiles.delete(key);
       this.changedPatches = true;
     }
@@ -374,17 +455,24 @@ export class TreeScatter {
     const pending = [...wanted].filter(([key]) => !this.tiles.has(key) || this.tiles.get(key)!.job).sort((a, b) => a[1][2] - b[1][2]);
     this.cappedTiles = placed >= MAX_PLANTS ? pending.filter(([key]) => !this.tiles.has(key)).length : 0;
     for (const [key, [i, j, distance]] of pending) {
-      if (performance.now() - frameStart >= GENERATE_MS_PER_FRAME || placed >= MAX_PLANTS) break;
+      if (performance.now() - frameStart >= GENERATE_MS_PER_FRAME) break;
       let tile = this.tiles.get(key);
+      // At the cap only swaps go on: a tile swapping layouts replaces about as many plants as it adds.
+      if (placed >= MAX_PLANTS && !tile?.previous) continue;
       if (!tile) {
         const skips: Skips = { steep: 0, water: 0, zone: 0, trunk: 0 };
-        tile = { skips, i, j, layoutKey, plants: [], job: this.generate(i, j, tilesAcross, ground, settings, skips), distance };
+        tile = { skips, i, j, layoutKey, plants: [], previous: null, job: this.generate(i, j, tilesAcross, ground, settings, skips), distance };
         this.tiles.set(key, tile);
       }
       while (tile.job && performance.now() - frameStart < GENERATE_MS_PER_FRAME) {
         const step = tile.job.next();
         if (!step.done) continue;
         tile.job = null;
+        if (tile.previous) {
+          this.hideAll(tile.previous);
+          tile.previous = null;
+          this.changedPatches = true;
+        }
         if (step.value === null) {
           this.tiles.delete(key); // its ground isn't drawn yet: tried again next frame
           this.logNoGround++;
@@ -421,7 +509,8 @@ export class TreeScatter {
       for (const plant of tile.plants) {
         const model = this.species.get(plant.species)?.models[plant.individual];
         // Every drawn plant near the eye, whatever its detail level: full detail alone needs 600 px, so almost none had any.
-        if (!model || !plant.level || plant.center.distanceTo(this.lastCheck) > FIREFLY_REACH_KM) continue;
+        // Measured flat: the stored center's height is the coarse map's, up to hundreds of meters off the drawn ground.
+        if (!model || !plant.level || Math.hypot(plant.center.x - this.lastCheck.x, plant.center.z - this.lastCheck.z) > FIREFLY_REACH_KM) continue;
         const source = model.trees[0].getObjectByName('fireflies') as THREE.Points | undefined;
         if (!source) continue;
         let material = this.fireflyMaterials.get(source);
@@ -431,6 +520,8 @@ export class TreeScatter {
           material.uniforms.uColor = from.uColor; // shared, so a hue change follows
           material.uniforms.uSize.value = (from.uSize.value / 1000) * FIREFLY_SIZE; // smaller and subtler on the chunk (Dana)
           material.uniforms.uTreeSize.value = from.uTreeSize.value / 1000;
+          material.uniforms.uDrift.value = Math.min(from.uDrift.value, (FIREFLY_DRIFT_METERS / 1000) / plant.matrix.getMaxScaleOnAxis());
+          material.uniforms.uDriftSpeed.value = FIREFLY_DRIFT_SPEED;
           this.fireflyMaterials.set(source, material);
         }
         const points = new THREE.Points(source.geometry, material);
@@ -465,7 +556,7 @@ export class TreeScatter {
       } else if (entry.lookKey !== lookKey) {
         entry.lookKey = lookKey;
         entry.canopy = canopyColor(each.genes, landColor);
-        this.speciesVersion++; // the far tint takes the new color
+        this.lookVersion++; // only the far tint takes the new color; never re-places trees (Dana: Glow re-placed the forest)
         entry.models.forEach((model, k) => {
           const genes = ageGenes({ ...each.genes, seed: model.genes.seed }, AGES[Math.floor(k / PER_AGE)]);
           for (const tree of model.trees) updateTreeLook(tree, genes, landColor);
@@ -769,25 +860,38 @@ export class TreeScatter {
       const vigorAt = (i: number, j: number) => {
         const cellU = minU + ((i + 0.5) / PATCH_GRID) * (maxU - minU);
         const cellV = minV + ((j + 0.5) / PATCH_GRID) * (maxV - minV);
-        const vigor = viability(cellU, cellV, ranges) * layerSettings.density;
+        const climate = viability(cellU, cellV, ranges) * layerSettings.density;
+        // Trees gather in stands with clearings between; shrubs keep the climate's spread and fill the open ground.
+        const vigor = shrub ? climate : Math.min(1, climate * STAND_BOOST * standFactor(cellU * chunkMeters, cellV * chunkMeters));
         return shrub ? vigor * THREE.MathUtils.lerp(SHRUB_SHADE_TOLERANCE, 1, 1 - treeCover[cellOf(i, j)]) : vigor;
       };
       for (let j = 0; j < PATCH_GRID; j++) {
         for (let i = 0; i < PATCH_GRID; i++) {
           const vigor = vigorAt(i, j);
           if (vigor <= 0) continue; // only a Density of 0
+          const shares = territoryShares(list, (minU + ((i + 0.5) / PATCH_GRID) * (maxU - minU)) * chunkMeters, (minV + ((j + 0.5) / PATCH_GRID) * (maxV - minV)) * chunkMeters);
           list.forEach(([id, entry], s) => {
-            // One density map places every layer (Horizon Zero Dawn); the layer's species share each cell's cover, so
-            // crowns never cover more than the cell (self-thinning). Species' own areas come from the life grid next.
-            const share = 1 / list.length;
+            // One density map places every layer (Horizon Zero Dawn); the layer's species share each cell's cover by their
+            // territories, so crowns never cover more than the cell (self-thinning).
+            const share = shares[s];
             const perArea = FULL_COVER / (Math.PI * entry.crownRadius * entry.crownRadius);
-            const expected = vigor * share * perArea * cellArea;
+            const crowding = shrub ? 1 : THREE.MathUtils.lerp(1, STAND_CROWDING, vigor); // vigor is the stand's depth here
+            const expected = vigor * share * perArea * cellArea * crowding;
             if (!shrub) treeCover[cellOf(i, j)] = Math.min(1, treeCover[cellOf(i, j)] + vigor * share * FULL_COVER);
             const random = seededRandom((((baseI + i) * 73856093) ^ ((baseJ + j) * 19349663) ^ (s * 2654435761) ^ (shrub ? 977 : 13)) >>> 0);
-            const count = Math.floor(expected) + (random() < expected % 1 ? 1 : 0);
+            // Thinning: candidates at the bound's rate, each kept by the cluster intensity at its spot over the bound.
+            // Parents far enough apart that a cluster holds CLUSTER_PLANTS where the species grows fully.
+            const spacing = Math.sqrt(CLUSTER_PLANTS / Math.max(perArea * layerSettings.density / list.length, 1e-9)); // the mean share, so parents agree across cells
+            const sigmaShare = THREE.MathUtils.lerp(CLUSTER_SIGMA_SHARE[0], CLUSTER_SIGMA_SHARE[1], entry.spread);
+            const sigma = sigmaShare * spacing;
+            const bound = Math.min(MAX_INTENSITY, Math.max(1.5, 1.5 / (2 * Math.PI * sigmaShare * sigmaShare)));
+            const candidates = expected * bound;
+            const count = Math.floor(candidates) + (random() < candidates % 1 ? 1 : 0);
+            const seed = speciesSeed(id);
             for (let k = 0; k < count; k++) {
               const u = minU + ((i + random()) / PATCH_GRID) * (maxU - minU);
               const v = minV + ((j + random()) / PATCH_GRID) * (maxV - minV);
+              if (random() * bound > clusterIntensity(seed, u * chunkMeters, v * chunkMeters, sigma, spacing)) continue;
               const plant = this.place(random, ground, settings, id, entry, u, v, shrub);
               if (!plant) {
                 skips[this.skipReason]++;
@@ -884,7 +988,7 @@ export class TreeScatter {
   private density: { settings: string; version: number; texture: THREE.DataTexture; canopy: THREE.DataTexture } | null = null;
   // Bumped by a new read of the life grid's inputs or a species change: what the maps are built from.
   get mapVersion(): number {
-    return this.inputsVersion * 100000 + this.speciesVersion;
+    return this.inputsVersion * 1000000 + this.speciesVersion * 1000 + this.lookVersion;
   }
   canopyMap(settings: VegetationSettings): THREE.DataTexture | null {
     this.densityMap(settings);

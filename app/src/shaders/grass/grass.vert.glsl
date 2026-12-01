@@ -9,7 +9,7 @@ uniform sampler2D uGrassDensity; // treeScatter.ts densityMap: B where grass can
 uniform float uGrassAmount; // Density
 uniform float uBladeHeight; // meters
 uniform float uBladeWidth; // meters
-uniform vec2 uDetailMeters; // where the middle and the far level take over (grassField.ts LEVELS); each doubles the width
+uniform vec3 uDetailMeters; // where each coarser level takes over (grassField.ts LEVELS); each doubles the width
 uniform float uDrawMeters;
 uniform float uFadeWidth; // Distance fade (propSettings.ts): grass fades over twice this share of its reach (0.4 at 0.2)
 uniform float uPatchMeters; // grassField.ts PATCH_METERS: the finest patch, the grid every level's corners sit on
@@ -21,7 +21,7 @@ uniform float uHeightBase;
 uniform float uElevationMin;
 uniform float uElevationMax;
 uniform vec4 uPlantZones; // vegetationSettings.ts zoneShare, as chunk.frag.glsl's plantZoneShare
-attribute vec4 aBlade; // x, y meters from the patch's corner; z a random number; w how many coarser levels keep it (0 to 2)
+attribute vec4 aBlade; // x, y meters from the patch's corner; z a random number; w how many coarser levels keep it (0 to 3)
 varying vec3 vWorldPosition;
 varying vec3 vWorldNormal;
 varying float vAlong;
@@ -55,7 +55,7 @@ const float WEED_SHARE = 0.06; // share of blades that are weeds. TUNABLE
 const float WEED_HEIGHT = 1.7; // a weed's height against the grass's (the earlier 0.5 m blades over 0.3 m). TUNABLE
 const float WEED_WIDTH = 3.0; // weeds are broad leaves, not blades. TUNABLE
 const float HUE_PATCH_METERS = 25.0; // the hue variation's patch size; chunk.frag.glsl's grass color matches it. TUNABLE
-const float LOD_BLEND = 0.4; // share of the detail distance over which one level morphs into the next. TUNABLE
+const float LOD_BLEND = 0.6; // share of the detail distance over which one level morphs into the next (Dana: a wider fade). TUNABLE
 const float BLADE_JITTER = 0.5; // each blade moves up to this many spot spacings, so patches don't repeat. TUNABLE
 const float ROUNDING = 0.6; // normals turned out at the blade's edges, so a flat strip shades round (Ghost of Tsushima). TUNABLE
 const float GROUND_NORMAL = 0.35; // normals blended toward the ground's, so a field shades as one soft mass. TUNABLE
@@ -87,6 +87,8 @@ void main() {
   vec2 cornerIndex = floor(patchCorner.xz / (uPatchMeters * METERS) + 0.5);
   vec2 spotMeters = mod(cornerIndex, WRAP_PATCHES) * uPatchMeters + aBlade.xy;
   vec2 jitter = hash2(spotMeters * 0.731 + 3.1) * BLADE_JITTER * uSpotMeters; // Tsushima: jitter each lane
+  // A blade coarser levels keep moves anywhere in its own block of stride x stride spots, so far levels don't show rows.
+  jitter += (0.5 + 0.5 * hash2(spotMeters * 0.417 + 8.3)) * (exp2(aBlade.w) - 1.0) * uSpotMeters;
   vec2 offset = aBlade.xy + jitter;
   vec2 rootMeters = spotMeters + jitter;
   vec2 rootXZ = patchCorner.xz + offset * METERS;
@@ -143,19 +145,21 @@ void main() {
   float bladeHash = hash1(rootMeters + 5.0);
 
   // Shrinks away over the last fifth of the draw distance (as rocks and trees do).
-  float shown = 1.0 - smoothstep(max(1.0 - 2.0 * uFadeWidth, 0.0) * uDrawMeters, uDrawMeters, distanceMeters);
+  // Blades thin out gradually from about a fifth of their reach to its end, never in a short band (Dana: "extend the
+  // fade a lot more"). Distance fade widens it further toward the eye. TUNABLE
+  float shown = 1.0 - smoothstep(max(0.2 - 0.2 * uFadeWidth, 0.05) * uDrawMeters, uDrawMeters, distanceMeters);
   // Ghost of Tsushima's LOD transition: before the coarser level takes over, the blades it keeps widen to its width and the
   // ones it drops shrink away, so the switch at the patch edge changes nothing on screen.
-  vec2 lodBlend = smoothstep((1.0 - LOD_BLEND) * uDetailMeters, uDetailMeters, vec2(distanceMeters));
-  vec2 kept = vec2(step(0.5, aBlade.w), step(1.5, aBlade.w));
-  shown *= mix(1.0, kept.x, lodBlend.x) * mix(1.0, kept.y, lodBlend.y);
+  vec3 lodBlend = smoothstep((1.0 - LOD_BLEND) * uDetailMeters, uDetailMeters, vec3(distanceMeters));
+  vec3 kept = vec3(step(0.5, aBlade.w), step(1.5, aBlade.w), step(2.5, aBlade.w));
+  shown *= mix(1.0, kept.x, lodBlend.x) * mix(1.0, kept.y, lodBlend.y) * mix(1.0, kept.z, lodBlend.z);
 #ifdef GRASS_CARD
   shown = 1.0;
-  lodBlend = vec2(0.0);
+  lodBlend = vec3(0.0);
 #endif
   float weed = step(hash1(spotMeters * 0.37 + 29.0), WEED_SHARE);
   float height = mix(0.3, 1.0, edgeHeight) * mix(1.0, WEED_HEIGHT, weed) * uBladeHeight * (1.0 + CLUMP_HEIGHT * (2.0 * clumpHash - 1.0)) * (1.0 + BLADE_HEIGHT * (2.0 * bladeHash - 1.0)) * shown;
-  float width = mix(1.0, 2.0, lodBlend.x * kept.x) * mix(1.0, 2.0, lodBlend.y * kept.y) * mix(1.0, WEED_WIDTH, weed) * uBladeWidth * mix(0.8, 1.2, aBlade.z) * shown;
+  float width = mix(1.0, 2.0, lodBlend.x * kept.x) * mix(1.0, 2.0, lodBlend.y * kept.y) * mix(1.0, 2.0, lodBlend.z * kept.z) * mix(1.0, WEED_WIDTH, weed) * uBladeWidth * mix(0.8, 1.2, aBlade.z) * shown;
 
   // The blade in its own plane (forward, up): a cubic Bezier whose tip is set by tilt and middle by bend (Tsushima).
   float tilt = mix(0.15, 0.55, hash1(rootMeters + 9.0)) * mix(1.0, 0.4, weed); // weeds stand more upright

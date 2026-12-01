@@ -1,6 +1,6 @@
 # Roadmap
 
-`Last updated: 2026-11-28`
+`Last updated: 2026-11-30`
 
 *Where the project stands and what gets built next, by stage and feature.*
 
@@ -8,24 +8,26 @@
 > Current status only. Weekly reports are in `WEEKLY-PUSHES.md`. Architecture and decisions are in `SPEC.md`; bugs are in `ISSUES.md`. Outside sources are in `REFERENCES.md`. Repo layout is in `README.md`.
 
 > [!IMPORTANT]
-> **Start from here (2026-11-30, second):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
+> **Start from here (2026-11-30, fourth):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
 >
-> **State.** Committed 2026-11-30 (second): glow on one scale for trees and shrubs (`[B234]`), stronger at night and faint by day (`[B233]`); fireflies placed by distance, smaller and dimmer, their slider working (`[B235]`); the far grass picture (the real blades captured once, tiled without repeats, `vegetation/grassCard.ts`) with tufts and patches, camera-relative (`[B237]`); distance fade dissolves instead of shrinking (`[B229]`). Most of this round is built but not seen by Dana. Never commit `.obsidian/workspace.json`. Rivers stay on `rivers-fork`.
+> **State.** Committed this round, Dana saw it and said it looks better: fireflies placed again, slowed and capped to 1 m of drift, and living in cycles (`[B235]`); the grass edge in four blade levels (`[B237]`); forests: swap in when done, clusters by Spread (`[B236]`), territories per species, stands and clearings (`[S102]`).
 >
-> **Wrap-up order (Dana, 2026-11-30):** plant fixes, then plants on the World Clock, then the final submission.
-> 1. **Bugs, measure first:** Draw distance still reruns while dragging (`[B228]`); grass bright at night (`[B232]`, check again after the glow changes).
-> 2. **Firefly respawn (Dana asked):** each flares up, dims, fades, and reappears elsewhere. Plan: stateless GPU particles, a life cycle per firefly from its seed and the clock, its spot re-seeded each cycle within the canopy shell (`trees/treeLights.ts`).
-> 3. **Forest variety (approved plan, 2026-11-30):** in `generate`, `vegetation/treeScatter.ts`: per-species territories hundreds of meters across (one or two species dominate an area); stand density (dense woods, open woodland, clearings, some even areas); clusters around parents with a trunk gap, sized by the species' Spread (`[B236]`: Spread does nothing today; Lane and Prusinkiewicz 2002, Beneš 2002); shrubs at edges and clearings. Placement only on tile change. Then judge whether more species are needed.
-> 4. **Plants on the World Clock** (step 2): ages in years over each species' years to full-grown.
-> 5. **Submission prep:** the docs pass, the weekly report, the README and architecture diagram, a copy of the `ui-design` skill in the repo, the two missing source links in REFERENCES (the Terra grass demo, the UE5 Procedural Grass plugin).
+> **Next, in this order (Dana's word over this list):**
+> 1. **Fireflies barely visible (`[B241]`):** measure their size on screen and brightness at night before changing anything.
+> 2. **Uneven frames (`[B239]`):** the ground holds about 15 of 23 ms; hide one ground detail level at a time to find which, then plan from how engines draw far terrain (coarser far meshes, fewer pieces).
+> 3. **Glow sliders at night (`[B244]`):** rerun Dana's case in the test tab (night, drag a near tree's and a near shrub's Glow), read `uGlow` and the halo before and after.
+> 4. **Far ground between grass blades reads pale:** measure its color against the blades' first.
+> 5. Small: the stand seed from the planet's (`[B243]`); the 72 ms swap hitch (`[B242]`); then `[B240]`, `[B228]`, `[B232]`.
 >
-> **To test (Dana):** glow on trees vs shrubs, day and night; fireflies near trees and the slider; the far grass (tufts, no picture on bare ground, no jitter); distance fade dissolving; grass sway.
+> **Open decisions:** two forest sliders proposed (Forest cover from `STAND_BOOST` and `STAND_CROWDING`, Clearings from `CLEARING_SHARE`), waiting on Dana. Shrubs at forest edges wait on a source.
 >
-> **What Dana said this round:** glow "shouldn't be that noticeable" by day; fireflies "too big, bright, not subtle"; the far grass should read as grass like the trees do ("I care about how it looks"); the forest "doesn't read as a forest", even scatter is fine in places but it must vary more; stop re-asking about items she leaves unaddressed.
+> **Then:** alien flowers in the tree builder (Dana: "weird alien flowers"; plan first); plants on the World Clock (step 2); submission prep (the weekly report, the README and diagram, a copy of the `ui-design` skill in the repo, the two missing REFERENCES links).
 >
-> **Open bugs:** `[B228]`, `[B232]`, `[B236]`, `[B220]`, `[B221]`, `[B222]`, `[B223]`, `[B214]`, `[B225]`.
+> **Testing.** Claude tests in its own Chrome tab on localhost:5173 (Main chunk, walk mode, jump with the walk map, never measure on water), restoring every value it changes. Reliable measure there: hide one part, mean frame time over three alternating rounds; the Debug view's Timing is too noisy on this Mac for parts under 5 ms. Hot reload keeps old instances: reload the tab after a code change.
 >
-> **Rules learned this round.** Measure a cause before claiming a fix (the glow and firefly causes were both different from the first guesses). A slider that does nothing is a bug: check new and old sliders reach what they control. Test at night when the change is about night.
+> **Open bugs:** `[B239]`, `[B241]`, `[B244]`, `[B242]`, `[B243]`, `[B240]`, `[B228]`, `[B232]`, `[B220]`, `[B221]`, `[B222]`, `[B223]`, `[B214]`, `[B225]`.
+>
+> **Rules learned this round.** "You build it" means build it here, not an agent. Measure the way Dana tests before fixing. Don't ask her to judge by eye what a measurement can settle.
 ---
 
 ## 🧭 Direction
