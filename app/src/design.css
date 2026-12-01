@@ -1079,6 +1079,18 @@ input[type='range'].ui-dual-hue-handle:disabled::-webkit-slider-thumb {
   color: var(--color-text);
 }
 
+/* The eye button above the walk controls (scene/Gumball.tsx), walking only. */
+.gumball-panels-row {
+  display: flex;
+  width: var(--gumball-control-width);
+  pointer-events: auto;
+}
+/* Its on state hides both side panels and their resize dividers; the 3D view fills the window (Dana, 2026-12-01). */
+body.side-panels-hidden .app-layout > .panel-outer,
+body.side-panels-hidden .app-layout > .viewport-divider {
+  display: none;
+}
+
 /* ── View mode control (voxel/ViewModeControl.tsx) ─────────── */
 /* Small floating pill over the viewport, top-right (Dana, 2026-09-23 —
    "view controls should sit at the top right side of the viewport"; the

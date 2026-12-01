@@ -1,0 +1,79 @@
+# Demo Plan
+
+`Last updated: 2026-12-01`
+
+*The final demo: one story from a blank planet to walking in an evolving forest, and what is still to build for it.*
+
+> [!NOTE]
+> The thread: one seed grows a whole world, and the view zooms from the planet down to a single plant and watches it change over time. Each act shows a level is procedural (made from rules and numbers, not drawn) and scalable (the same systems at every size).
+
+---
+
+## 🎬 The story, act by act
+
+*Each act: what to show, then what it proves. Status signs as in the docs conventions.*
+
+**0. A blank planet** ✅
+- Show: a fresh project or a blank template, the default planet, then Randomize two or three times.
+- Proves: the same system generates different planets.
+
+**1. The planet from noise layers** ✅
+- Show: switch on the terrain's noise layers one at a time; the shape changes live.
+- Proves: procedural at planet scale.
+
+**2. The planet's systems** ✅
+- Show: erosion, climate (heat and rain), water and sea level, the atmosphere (sky, clouds, moons) and tides.
+- Proves: layered simulations, each built on the last.
+
+**3. From planet to chunk** ✅
+- Show: Select Area, drag a square; it becomes the land chunk, the same ground at far finer detail.
+- Proves: scalable, the same data refined down to meters.
+
+**4. From terrain to biome** ✅
+- Show: Biome on; algae by water, moss by wetness and slope, grass where the climate fits; then trees and shrubs placed by territories, stands and clearings.
+- Proves: life follows from the terrain and climate.
+
+**5. Species made of genes** ✅
+- Show: the Tree view, its families, gene sliders, Vary, and one species at its three ages.
+- Proves: every plant is generated from numbers, so a species can change.
+
+**6. Growth and evolution over time** 🟡
+- Show: play the World Clock; the life grid grows, forests spread out from their stands, plants grow from young to adult.
+- Built: the World Clock with the life grid and erosion as tracks.
+- To build: trees and shrubs on the clock (`WORLD-CLOCK` plan below). Species mutating over time is described as next, not shown.
+- Proves: the world changes over time, the project's center.
+
+**7. Walking in it** ✅
+- Show: walk mode, side panels hidden (the eye button, H); walk through the forest, then let night fall: glow, fireflies, night colors.
+- Proves: from the whole planet down to standing in the grass, all generated.
+
+**8. Back out** ✅
+- Show: leave walk mode, zoom out to the planet; optionally reroll to show the same pipeline making a new world.
+
+---
+
+## 🗂️ Using the templates
+
+*Templates live in Project Settings: Create template, Edit template, New from template.*
+
+1. Act 0 runs on a blank template or a fresh project.
+2. Acts 1 to 8 run on Dana's template (Flora), opened with New from template so the original stays untouched: the autosave writes to whatever project is open.
+3. The order shows both sides: the blank start proves it is procedural, the template proves it can be art-directed.
+
+---
+
+## 🧭 Before the demo
+
+*In order. Bugs and their details live in `ISSUES.md`.*
+
+1. ⚪ Commit what is built.
+2. ⚪ Walking smoothness: the height-copy stalls and constant plant detail switching (`[B239]`, `[B220]`).
+3. ⚪ Trees and shrubs on the World Clock (act 6).
+4. ⚪ The gray band after a map landing (`[B214]`), seen in act 7.
+5. ⚪ A fixed route rehearsed: the planet seed, the square to select, the walking spot.
+
+> [!IMPORTANT]
+> ❓ Lava and Ice planets are not built. Recommended: leave them out and mention them as planned.
+
+> [!IMPORTANT]
+> ⚠️ Playing the clock reruns tree placement, about a second per step, so growth plays in steps, not smoothly. Smooth playback needs the stored eras deferred on the roadmap.

@@ -1676,7 +1676,7 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B214] Gray band and striping in walk mode · `wrong but workable`
 **🔴 Open** · **Where:** `nearestShore` in `scene/walkMode.ts`, the loading order
 - 2026-11-26, measured once: the walk-mode start landed on a lake's surface, 1.4 km above its floor; the gray band was the water seen edge-on at eye level. The landing spot is chosen dry by the coarse map on purpose (an earlier fix), and the coarse map misses this lake.
-- Dana, 2026-12-01: the striping shows whenever she lands with the walk map.
+- Dana, 2026-12-01: the striping shows whenever she lands with the walk map, and asked to stop landing on water. Measured in the test tab: not water (the walker 8 m above the drawn ground, water 29 km below); the band was patches still loading and cleared. TEMP `[landing]` log (water and ground 3 s after each landing) waits on her landings.
 - Seen 2026-11-18 several times: a flat gray band across the view in walk mode, and vertical stripes on slopes, while ground patches load. Same family as the loading order (`[B192]`).
 - Next: the `[ground]` console log (patches shown, wanted, heights, waiting) while it happens.
 - ![](screenshots/2026-11-18-walk-striping-floating-rocks.png)
@@ -1828,12 +1828,27 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Dana, 2026-11-30, at night. By day, typing Glow 1 for a species changed its 18 drawn leaf parts at once and full glow shows clearly up close; her case (night, dragging the slider) is still to rerun.
 
 ### [B245] Colors lose saturation at night · `wrong but workable`
-**🔴 Open, unmeasured** · **Where:** suspects the night dimming of sky, haze and fill with Light intensity (`[S100]`)
-- Dana, 2026-12-01: at Light intensity 0 the colors look less saturated.
+**🟡 Fix built 2026-12-01, not seen by Dana** · **Where:** `keepNightChroma` in `shaders/terrain/terrain.glsl`, used by the ground, tree, grass and rock shaders
+- Dana, 2026-12-01: at Light intensity 0 the colors look less saturated. In code: at night every surface became the dimmed, sky-tinted fill plus a fixed shade color.
+- Built: as the light falls, the lit color is pulled toward the surface's own color at the same brightness (`NIGHT_KEEP_CHROMA` 0.7, inferred).
 
 ### [B246] Plant animation looks very slow · `wrong but workable`
-**🔴 Open, unmeasured** · **Where:** the sway in `shaders/trees/tree.vert.glsl`, `updateTreeWind` in `trees/treeLook.ts`
-- Dana, 2026-12-01. Measured 2026-11-30: the animation clock runs at real speed (1.98 s in 1.98 s), so the sway itself or slow frames.
+**🟡 Partly fixed 2026-12-01** · **Where:** the sway in `shaders/trees/tree.vert.glsl`, frame rate (`[B239]`)
+- The clock runs at real speed. The leaf sway ran at half Crysis's speed and big leaves at a third of that again (7 s swings on chunk trees): now `DETAIL_TIME` 1.0, `SLOWEST_PERIOD` 0.6.
+- Dana, after: still slow. Her logs show long runs of frames over 100 ms (up to 416 ms) on her machine, 3 to 5 times slower than the test tab for the same scene: the frame rate, not the sway.
+
+### [B247] Black frames while panning · `blocks work`
+**✅ Fixed 2026-12-01** · **Where:** `readTargetAsync` in `scene/gpuRead.ts`
+- The new read-back bound framebuffers raw; three.js's state cache skips a bind it thinks is done, so later draws went into the wrong target. Proven: the restored framebuffer differed from the bound one on 66 of 66 copies. Now bound through `renderer.state.bindFramebuffer`.
+
+### [B248] Walking speed swings between very fast and very slow · `wrong but workable`
+**🟡 Partly fixed 2026-12-01** · **Where:** `handleWheel` in `scene/walkMode.ts`; the 0.1 s step cap in `update`
+- Every wheel event multiplied travel speed by 1.25 whatever its size, between 1 and 2000; a trackpad sends dozens per gesture (measured: 30 small events took it from 2000 to 2.5). Scrolling no longer changes it; the Speed slider and [ ] keys do.
+- Still: a frame over 100 ms caps that frame's step, so walking slows when the frame rate drops (`[B239]`). TEMP `[walk speed]` logs in place.
+
+### [B249] Hiding the side panels costs about 9 ms a frame · `minor`
+**🔴 Open** · **Where:** `setPanelsHidden` in `scene/Gumball.tsx`
+- The view covers 1.78 times the pixels (21.9 to 31.2 ms). A pixel cap (dynamic resolution) fixed the time (22.8 ms) but the color grade kept its old size and drew a quarter-cut image; removed. To redo: set the grade composer's pixel ratio with the renderer's, then test full screen before the demo on a large screen.
 
 ## 🏗️ Architecture
 

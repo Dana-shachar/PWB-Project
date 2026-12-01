@@ -10,16 +10,17 @@ export function readTargetAsync(renderer: THREE.WebGLRenderer, target: THREE.Web
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const framebuffer = (renderer.properties.get(target) as { __webglFramebuffer?: WebGLFramebuffer }).__webglFramebuffer;
   if (!framebuffer) return Promise.reject(new Error('readTargetAsync: the target has not been drawn yet'));
-  // Bound raw and put back as three.js's state cache expects: the framebuffer of its current render target.
+  // Bound through three.js's state, never raw: its cache skips a bind it thinks is done, so a raw bind left later frames
+  // drawing into this target, shown as black frames while panning (Dana, 2026-12-01). Put back as three.js's reader does.
   const current = renderer.getRenderTarget();
   const currentFramebuffer = current ? ((renderer.properties.get(current) as { __webglFramebuffer?: WebGLFramebuffer }).__webglFramebuffer ?? null) : null;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  renderer.state.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
   const pixels = gl.createBuffer();
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pixels);
   gl.bufferData(gl.PIXEL_PACK_BUFFER, buffer.byteLength, gl.STREAM_READ);
   gl.readPixels(x, y, width, height, gl.RGBA, gl.FLOAT, 0);
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, currentFramebuffer);
+  renderer.state.bindFramebuffer(gl.FRAMEBUFFER, currentFramebuffer);
   const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   gl.flush();
   return new Promise((resolve, reject) => {

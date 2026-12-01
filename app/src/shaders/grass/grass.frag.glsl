@@ -56,6 +56,7 @@ void main() {
     vec3 shade = shadeColor(surfaceColor, uShadeHueTurn, uShadeLift, uShadeChroma) + surfaceColor * fill;
     litColor = mix(baseColor, shade, shadeMask);
   }
+  litColor = keepNightChroma(litColor, surfaceColor, uLightIntensity);
   litColor = applyHaze(litColor, vWorldPosition, uCameraPosition, lightDir);
   gl_FragColor = vec4(litColor, 1.0);
   #include <colorspace_fragment>

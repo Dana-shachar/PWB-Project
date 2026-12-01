@@ -76,6 +76,7 @@ void main() {
     vec3 shade = shadeColor(surfaceColor, uShadeHueTurn, uShadeLift, uShadeChroma) + surfaceColor * fill;
     litColor = mix(baseColor, shade, shadeMask);
   }
+  litColor = keepNightChroma(litColor, surfaceColor, uLightIntensity);
   // Other rocks' cast shadows.
   float rockShade = rockShadowAmount(uShadeFeather, dot(normal, lightDir));
   litColor = mix(litColor, shadeColor(litColor, uShadeHueTurn, ROCK_SHADOW_DARKNESS, uShadeChroma), rockShade);

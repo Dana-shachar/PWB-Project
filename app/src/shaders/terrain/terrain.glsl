@@ -82,6 +82,17 @@ vec3 heightfieldNormal(
 // half-Lambert (Mitchell, SIGGRAPH 2006, see REFERENCES.md), so one control
 // spans both looks. The exponent of 1 + wrap is this project's own blend
 // between the two, not a documented formula. Shared by planet and chunk.
+// Night keeps each surface's own hue and saturation (Dana, 2026-12-01: colors went gray at Light intensity 0): as the light
+// falls, the lit color is pulled toward the surface's own color at the same brightness, as a day-for-night grade darkens
+// without graying. Strength inferred, TUNABLE.
+const float NIGHT_KEEP_CHROMA = 0.7;
+vec3 keepNightChroma(vec3 litColor, vec3 surfaceColor, float lightIntensity) {
+  float night = 1.0 - clamp(lightIntensity, 0.0, 1.0);
+  vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+  vec3 ownColor = surfaceColor * (dot(litColor, luma) / max(dot(surfaceColor, luma), 1e-4));
+  return mix(litColor, ownColor, NIGHT_KEEP_CHROMA * night);
+}
+
 float softDiffuse(vec3 normal, vec3 lightDir, float wrap) {
   float wrapped = clamp((dot(normal, lightDir) + wrap) / (1.0 + wrap), 0.0, 1.0);
   return pow(wrapped, 1.0 + wrap);

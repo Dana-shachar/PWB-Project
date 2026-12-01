@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { defaultCameraPosition, MIN_CAMERA_ALTITUDE } from './camera';
 import { EYE_HEIGHT_METERS } from './walkMode';
-import { PERSON_ICON_SVG } from '../ui/icons';
+import { eyeIconSvg, PERSON_ICON_SVG } from '../ui/icons';
 
 type ViewPreset = 'top' | 'front' | 'side' | 'perspective';
 
@@ -150,6 +150,10 @@ export class Gumball {
   private resetBtn: HTMLButtonElement | null = null;
   // Walking (Dana, 2026-11-04): the walk icon sits beside the sliders, with the chunk's map under them.
   private walkLayout: HTMLDivElement | null = null;
+  // Walking only: the eye button above the walk controls hides the side panels for a demo (Dana, 2026-12-01), as PCC's eye.
+  private panelsRow: HTMLDivElement | null = null;
+  private panelsBtn: HTMLButtonElement | null = null;
+  private panelsHidden = false;
   private slidersColumn: HTMLDivElement | null = null;
   private viewRow: HTMLDivElement | null = null;
   private mapCanvas: HTMLCanvasElement | null = null;
@@ -262,6 +266,16 @@ export class Gumball {
     this.slidersColumn.className = 'gumball-sliders';
     this.slidersColumn.appendChild(zoomRow);
     this.walkLayout.appendChild(this.slidersColumn);
+    this.panelsRow = document.createElement('div');
+    this.panelsRow.className = 'gumball-panels-row';
+    this.panelsRow.style.display = 'none';
+    this.panelsBtn = document.createElement('button');
+    this.panelsBtn.className = 'gumball-btn gumball-btn--square';
+    this.panelsBtn.addEventListener('click', this.togglePanels);
+    this.panelsRow.appendChild(this.panelsBtn);
+    container.appendChild(this.panelsRow);
+    this.setPanelsHidden(false);
+    window.addEventListener('keydown', this.handlePanelsKey);
     container.appendChild(this.walkLayout);
 
     // Walk speed, under Zoom, shown only while walking (Dana, 2026-10-28).
@@ -356,6 +370,8 @@ export class Gumball {
       this.viewRow.style.display = this.walking ? 'none' : ''; // emptied while walking
     }
     if (this.resetBtn) this.resetBtn.style.display = this.walking ? 'none' : '';
+    if (this.panelsRow) this.panelsRow.style.display = this.walking ? '' : 'none';
+    if (!this.walking && this.panelsHidden) this.setPanelsHidden(false); // the side panels come back on leaving walk mode
     // The view presets are for the planet only: on the chunk, Side put the camera inside the ground (Dana, 2026-11-04).
     const onChunk = this.targets.some((target) => !!target.toggleWalkMode);
     if (this.viewSelect) this.viewSelect.style.display = onChunk ? 'none' : '';
@@ -412,6 +428,29 @@ export class Gumball {
     if (!this.walkSpeedInput) return;
     const multiplier = walkSpeedAt(parseFloat(this.walkSpeedInput.value));
     for (const target of this.targets) target.setWalkSpeed?.(multiplier);
+  };
+
+  // Hides or shows both side panels; the 3D view fills the window, walk controls and map stay.
+  private setPanelsHidden(hidden: boolean): void {
+    this.panelsHidden = hidden;
+    document.body.classList.toggle('side-panels-hidden', hidden);
+    if (!this.panelsBtn) return;
+    const label = hidden ? 'Show side panels' : 'Hide side panels';
+    this.panelsBtn.innerHTML = eyeIconSvg(!hidden);
+    this.panelsBtn.title = `${label} (H)`;
+    this.panelsBtn.setAttribute('aria-label', label);
+    this.panelsBtn.setAttribute('aria-pressed', String(hidden));
+    this.panelsBtn.classList.toggle('gumball-btn--active', hidden);
+  }
+
+  private togglePanels = () => this.setPanelsHidden(!this.panelsHidden);
+
+  // H toggles the side panels while walking, as PCC's eye; never while typing in a field.
+  private handlePanelsKey = (event: KeyboardEvent) => {
+    if (!this.walking || event.key.toLowerCase() !== 'h' || event.metaKey || event.ctrlKey || event.altKey) return;
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+    this.togglePanels();
   };
 
   private handleWalkClick = () => {
@@ -538,6 +577,9 @@ export class Gumball {
   }
 
   dispose(): void {
+    window.removeEventListener('keydown', this.handlePanelsKey);
+    this.panelsBtn?.removeEventListener('click', this.togglePanels);
+    document.body.classList.remove('side-panels-hidden');
     this.zoomInput?.removeEventListener('input', this.handleZoomInput);
     this.mapCanvas?.removeEventListener('click', this.handleMapClick);
     this.container.remove();

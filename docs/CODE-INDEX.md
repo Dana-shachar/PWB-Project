@@ -25,7 +25,7 @@
 | Change a layer's mask | `ui/MaskControls.tsx`, `map/heightmap.ts` (`hasMask`, `quantileOf`), the mask code in `shaders/heightmap/heightmap.frag.glsl` |
 | Change which patches the planet shows | `planet/planetPatches.ts`, `planet/PlanetPatchRenderer.ts`, `planet/patchLifecycle.ts` |
 | Change patch bake size or depth limits | `planet/patch.ts`, then `PlanetPatchRenderer.ts` |
-| Change planet lighting or color | `shaders/terrain/landLayers.glsl` (the land's shared layers), `shaders/terrain/terrain.glsl`, `shaders/terrain/planetPatch.frag.glsl`, `shaders/terrain/chunk.frag.glsl` |
+| Change planet lighting or color | `shaders/terrain/landLayers.glsl` (the land's shared layers), `shaders/terrain/terrain.glsl` (`keepNightChroma`, `NIGHT_KEEP_CHROMA`: night keeps surface saturation), `shaders/terrain/planetPatch.frag.glsl`, `shaders/terrain/chunk.frag.glsl` |
 | Change the shadows' color (the sky fill) | `fillLight` in `shaders/terrain/landLayers.glsl`, `fillColorFor` in `scene/fillLight.ts`, `shadowHue` in `atmosphere/atmosphereSettings.ts` (its `HueSlider` in the Atmosphere section of `ui/Panel.tsx`), `uFillColor` in `planet/planetPatchMesh.ts` and `voxel/LandChunkCanvas.tsx` |
 | Change the atmosphere (sky, haze, glow, clouds, wind) | `atmosphere/`, `shaders/atmosphere/`, `ui/panels/AtmospherePanel.tsx`, the Atmosphere section of `ui/Panel.tsx` |
 | Change water (sea level, color, transparency, waves) | `shaders/water/water.glsl` and `shaders/terrain/planetPatch.frag.glsl` (planet ocean), `voxel/chunkWater.ts`, `shaders/water/chunkWater.frag.glsl`, `shaders/water/oceanWaves.glsl` (chunk, Seascape) and `shaders/water/seaLookOverride.glsl` (the lakes' own look), `WaterSettings` in `planet/planetControls.ts`, the water rows and Color section of `ui/Panel.tsx` |
@@ -282,7 +282,7 @@
 
 **scene/gpuRead.ts**
 - What it is: reading a float render target back to the CPU without stalling (pixel buffer, fence, poll), skipping three.js's readable-type check.
-- Key names: `readTargetAsync`, `POLL_MS`. Used by `voxel/groundCapture.ts` and `voxel/chunkLakes.ts`.
+- Key names: `readTargetAsync` (binds through `renderer.state`, `[B247]`), `POLL_MS`. Used by `voxel/groundCapture.ts` and `voxel/chunkLakes.ts`.
 
 **scene/frameProfiler.ts**, **scene/TimingReadout.tsx**
 - What it is: Debug view → Timing: GPU per frame from a timer query (`EXT_disjoint_timer_query_webgl2`, read late so it never stalls), and each part's GPU share by a sweep that draws one part at a time with a one-color shader (`flatVersion`) and reads the drop; CPU scripts, issuing draws, time outside the frame. Parts are named by `userData.timingPart`; the ground is tagged per detail level in `ChunkPatchRenderer`.
@@ -298,7 +298,7 @@
 
 **scene/Gumball.tsx**, **scene/sharedGumball.ts**
 - What it is: the navigation widget, and its shared control of one or two cameras. A target with a `surface` zooms by log height above the ground.
-- Key names: `Gumball`, `GumballTarget` (`surface`, `setWalkSpeed`, `setEyeHeight`), the Zoom row turning into Eye height while walking (`eyeHeightAt`, `EYE_HEIGHT_MAX_METERS`), the walk Speed row (`walkSpeedRow`, `handleWalkSpeedInput`, shown only while walking), `levelToDistance`, `distanceToLevel`, `zoomAnchors`, `useSharedGumball`.
+- Key names: `Gumball`, `GumballTarget` (`surface`, `setWalkSpeed`, `setEyeHeight`), the eye button that hides the side panels while walking (`setPanelsHidden`, `togglePanels`, `handlePanelsKey` for H, `eyeIconSvg` in `ui/icons.tsx`, `body.side-panels-hidden` in `design.css`), the Zoom row turning into Eye height while walking (`eyeHeightAt`, `EYE_HEIGHT_MAX_METERS`), the walk Speed row (`walkSpeedRow`, `handleWalkSpeedInput`, shown only while walking), `levelToDistance`, `distanceToLevel`, `zoomAnchors`, `useSharedGumball`.
 
 **scene/camera.ts**, **controls.ts**
 - What it is: the camera and its orbit controls. Every frame the planet view scales rotate, pan and zoom speed, and the near and far planes, by height above the surface; the far plane always contains the glow (`[B75]`). Space + drag pans, as does Shift + drag.
@@ -352,7 +352,7 @@
 
 **scene/walkMode.ts**
 - What it is: the chunk's person view. Drag to look, long-press to walk forward (`HOLD_TO_WALK_MS`; dragging then steers), WASD or arrows to move, arrows turn, R/F look up and down, Shift runs, `[` `]` or the wheel scale speed (default 10x), Esc leaves. A 1.5 s fly-in eases the camera from the orbit view.
-- Key names: `WalkMode` (`enter`, `exit`, `update`, `progress`, `travelScale`, `speedMultiplier`, `holding`), `EYE_HEIGHT_METERS`, `WALK_SPEED_MPS`, `RUN_MULTIPLIER`, `HOLD_TO_WALK_MS`, `eyeHeightMeters` (set by the Eye height slider), `GROUND_PROBE_METERS`, `placeEye` (eases both ways, never closer than `MIN_CLEARANCE_METERS` to the floor), `settleEye` (run after the patch swap), `teleport` (the walk map's glide, `JUMP_ARC_SHARE`), `flyIn`; water rules `getWaterHeight` (the sea or a lake at a point), `nearestShore`, `nearestCoarseAbove`, `SHORE_INLAND_METERS`, `SHORE_VERIFY_ATTEMPTS` (walking stops at the shore, entering over water starts on the nearest shore, the eye never goes under the sea).
+- Key names: `WalkMode` (`enter`, `exit`, `update`, `progress`, `travelScale` (set by [ ] keys only; the wheel no longer scales it, `[B248]`), `speedMultiplier`, `holding`), `EYE_HEIGHT_METERS`, `WALK_SPEED_MPS`, `RUN_MULTIPLIER`, `HOLD_TO_WALK_MS`, `eyeHeightMeters` (set by the Eye height slider), `GROUND_PROBE_METERS`, `placeEye` (eases both ways, never closer than `MIN_CLEARANCE_METERS` to the floor), `settleEye` (run after the patch swap), `teleport` (the walk map's glide, `JUMP_ARC_SHARE`), `flyIn`; water rules `getWaterHeight` (the sea or a lake at a point), `nearestShore`, `nearestCoarseAbove`, `SHORE_INLAND_METERS`, `SHORE_VERIFY_ATTEMPTS` (walking stops at the shore, entering over water starts on the nearest shore, the eye never goes under the sea).
 - Also: `captureEye` (the landing spot during a fly-in or jump, so the height capture draws once there).
 - Talks to: `LandChunkCanvas.tsx` (saves and restores the orbit camera, eases fov/near/far with `progress`), `GroundCapture.heightAt` for the eye height.
 
@@ -374,7 +374,7 @@
 
 **voxel/groundCapture.ts**
 - What it is: the drawn ground's height for everything that stands on it (`[S98]`). The shown patches are drawn from above into two wrapping float windows around the eye (near 4 km at 2 m, far at least 8 km), redrawing only uncovered strips and changed areas; plants and rocks read them in their shaders. The walk camera reads a small block copied back; the CPU reads `GroundMirror`, each window shrunk to cells of lowest and highest height.
-- Key names: `GroundCapture` (`update`, `heightAt`, `version`, `updateEye`, `drawRect`, `render`), `CaptureWindow` (`originFor`, aligned to whole mirror cells), `GroundMirror` (`reduce`, `flush` (strips gathered, copied at most every `MIRROR_MIN_GAP_MS`; the far 100 m refresh copies nothing), `rangeAt`), `CaptureGround`, `GroundCaptureInputs`, `NEAR_SPAN_KM`, `FAR_MIN_SPAN_KM`, `FAR_REFRESH_KM`, `EYE_TEXELS`, `EYE_REFRESH_KM`, `MIRROR_CELLS`; copies read with `readTargetAsync` (`scene/gpuRead.ts`).
+- Key names: `GroundCapture` (`update`, `heightAt`, `version`, `updateEye`, `drawRect`, `render`), `CaptureWindow` (`originFor`, aligned to whole mirror cells), `GroundMirror` (`reduce`, `flush` (strips and patches changed while panning gathered, copied at most every `MIRROR_MIN_GAP_MS`; only a new ground copies at once; the far 100 m refresh copies nothing; the eye block's change-triggered copies wait too, `eyeStale`), `rangeAt`), `CaptureGround`, `GroundCaptureInputs`, `NEAR_SPAN_KM`, `FAR_MIN_SPAN_KM`, `FAR_REFRESH_KM`, `EYE_TEXELS`, `EYE_REFRESH_KM`, `MIRROR_CELLS`; copies read with `readTargetAsync` (`scene/gpuRead.ts`).
 - Talks to: `shaders/terrain/groundCapture.glsl` (`groundAt`), `groundCapture.frag.glsl`, `groundReduce.vert.glsl` and `groundReduce.frag.glsl`, `waterLevel.glsl`; `uCaptureHeight` and `uCaptureEye` in `chunk.vert.glsl`.
 
 **voxel/LandChunkCanvas.tsx**

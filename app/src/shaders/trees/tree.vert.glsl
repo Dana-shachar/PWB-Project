@@ -41,7 +41,8 @@ varying float vDistanceFade; // 1 inside the draw distance's fade band start, 0 
 const float WAVE_SPAN = 0.06; // phase change along one leaf length: small, so a leaf flexes as one long curve. TUNABLE
 const float GUST_PEAK = 3.0; // a full gust sways this many times the calm sway, easing to GUST_PEAK_HIGH in high wind. TUNABLE
 const float GUST_PEAK_HIGH = 1.5;
-const float DETAIL_TIME = 0.5; // the leaf waves' speed against Crysis's. TUNABLE
+const float DETAIL_TIME = 1.0; // the leaf waves' speed against Crysis's (0.5 read as slow motion, Dana 2026-12-01). TUNABLE
+const float SLOWEST_PERIOD = 0.6; // big leaves sway at most this much slower (0.35 gave 7 s swings on chunk trees). TUNABLE
 const float LEAF_SIZE_REF = 2.0; // a leaf this size swings at DETAIL_TIME; bigger ones slower, as a pendulum (1/√length). TUNABLE
 
 vec4 smoothCurve(vec4 x) { return x * x * (3.0 - 2.0 * x); }
@@ -79,7 +80,7 @@ void main() {
     float branchPhase = aPhase * 6.2832 + objectPhase;
     float vertexPhase = branchPhase + dot(position, vec3(WAVE_SPAN / max(uLeafSize, 0.1)));
     float period = sqrt(LEAF_SIZE_REF / max(uLeafSize, 0.1));
-    float speed = DETAIL_TIME * clamp(period, 0.35, 1.2) * (1.0 + 0.2 * min(uWind, 1.0));
+    float speed = DETAIL_TIME * clamp(period, SLOWEST_PERIOD, 1.2) * (1.0 + 0.2 * min(uWind, 1.0));
     vec2 wavesIn = uTime * speed + vec2(vertexPhase, branchPhase);
     vec4 waves = (fract(wavesIn.xxyy * vec4(0.793, 0.375, 0.375, 0.193)) * 2.0 - 1.0);
     waves = smoothTriangleWave(waves);

@@ -87,6 +87,7 @@ void main() {
     vec3 shade = shadeColor(surfaceColor, uShadeHueTurn, uShadeLift, uShadeChroma) + surfaceColor * fill;
     litColor = mix(baseColor, shade, shadeMask);
   }
+  litColor = keepNightChroma(litColor, surfaceColor, uLightIntensity);
   vec3 glow = vec3(0.0);
   if (uIsLeaf > 0.5 && uGlow > 0.0) {
     // A soft emission toward each tip, light of its own rather than lit by the sun.

@@ -214,6 +214,8 @@ export class GroundCapture {
   private eyeBlock: { rect: Rect; heights: Float32Array } | null = null;
   private eyeReading = false;
   private eyeAsked = new THREE.Vector3(Infinity, 0, 0);
+  private eyeAskedAt = -Infinity;
+  private eyeStale = false; // a change under the block is waiting for the copy gap
   private eyeRequest = 0;
 
   // uniforms: the chunk material's, shared by every patch (uCaptureHeight, uCaptureEye), plants and rocks.
@@ -269,12 +271,13 @@ export class GroundCapture {
     draw(this.near, all);
     draw(this.far, farWhole);
     if (farWhole) this.farDrawnAt.copy(inputs.eye);
-    // A new ground (or one changed under the plants) is copied at once; strips gained by walking wait for the gap.
-    const urgent = all || changed.length > 0;
+    // Only a whole new ground is copied at once; patches changing while the view pans and strips gained by walking wait for
+    // the gap, as the CPU reads these heights only for plant detail and fireflies (Dana: panning stuttered, 2026-12-01).
+    const urgent = all;
     this.near.mirror.flush(renderer, this.near.origin, urgent);
     this.far.mirror.flush(renderer, this.far.origin, urgent);
     const block = this.eyeBlock?.rect;
-    this.updateEye(renderer, ground, inputs, all || !block || changed.some((rect) => clip(rect, block) !== null));
+    this.updateEye(renderer, ground, inputs, all || !block || changed.some((rect) => clip(rect, block) !== null), all || !block);
   }
 
   // The drawn ground's height under (x, z): the eye's block where it reaches (exact, for the walk camera), else the middle
@@ -305,10 +308,18 @@ export class GroundCapture {
   }
 
   // The eye's block: drawn small around it and copied back without stalling (this repo's rule for GPU reads).
-  private updateEye(renderer: THREE.WebGLRenderer, ground: CaptureGround, inputs: GroundCaptureInputs, groundChanged: boolean): void {
+  private updateEye(renderer: THREE.WebGLRenderer, ground: CaptureGround, inputs: GroundCaptureInputs, groundChanged: boolean, now: boolean): void {
     if (this.eyeReading) return;
     const across = Math.hypot(inputs.eye.x - this.eyeAsked.x, inputs.eye.z - this.eyeAsked.z);
-    if (!groundChanged && across < EYE_REFRESH_KM) return;
+    const changedHere = groundChanged || this.eyeStale;
+    if (!changedHere && across < EYE_REFRESH_KM) return;
+    // A patch changing under the block (as the view pans) waits for the copy gap, remembered; a new ground or a walk past it doesn't.
+    if (!now && across < EYE_REFRESH_KM && performance.now() - this.eyeAskedAt < MIRROR_MIN_GAP_MS) {
+      this.eyeStale = true;
+      return;
+    }
+    this.eyeStale = false;
+    this.eyeAskedAt = performance.now();
     this.eyeAsked.copy(inputs.eye);
     const half = EYE_SPAN_KM / 2;
     const rect = { minX: inputs.eye.x - half, maxX: inputs.eye.x + half, minY: -inputs.eye.z - half, maxY: -inputs.eye.z + half };

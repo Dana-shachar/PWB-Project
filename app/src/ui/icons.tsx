@@ -17,6 +17,17 @@ export const PERSON_ICON_SVG =
   '<circle cx="8" cy="3" r="2"/>' +
   '<path d="M4.6 7.4c0-.9.7-1.6 1.6-1.6h3.6c.9 0 1.6.7 1.6 1.6v3.1h-1.4V14.6H8.6v-3.2H7.4v3.2H6V10.5H4.6z"/></svg>';
 
+// An eye, from the PCC project's EyeIcon (F26_Dana_TBD ui/icons.tsx): crossed when pressing it hides the side panels,
+// open when pressing it brings them back.
+export function eyeIconSvg(isCrossed: boolean): string {
+  return (
+    '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M1.5 10s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="10" cy="10" r="2.5"/>' +
+    (isCrossed ? '<path d="M3 3l14 14"/>' : '') +
+    '</svg>'
+  );
+}
+
 // Selection mode (voxel/areaSelect.ts): a dashed square with solid corners, the usual marquee.
 export function SelectAreaIcon({ className }: IconProps) {
   return (

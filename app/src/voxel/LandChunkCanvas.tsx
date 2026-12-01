@@ -763,11 +763,18 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       sunShadow.updateMatrixWorld();
       const key = [halfSize, toSun.x, toSun.y, toSun.z, shadowCenter.x, shadowCenter.y, shadowCenter.z, rockScatter.version, treeScatter.version, sunShadow.castShadow].join();
       if (key !== shadowKey) {
+        // TEMP [flicker] diagnostics: which trigger re-bakes the shadow.
+        const parts = key.split(',');
+        const before = shadowKey.split(',');
+        const names = ['box', 'sunX', 'sunY', 'sunZ', 'centerX', 'centerY', 'centerZ', 'rocks', 'plants', 'casts'];
+        console.log('[flicker] shadow re-bake:', names.filter((_, index) => parts[index] !== before[index]).join(' '));
         shadowKey = key;
         renderer.shadowMap.needsUpdate = true;
       }
     }
     let frameSeconds = 0; // this frame's time, set by onFrame: plants sway on the same clock as the camera
+    let flickerLast: { levels: number; patches: number; copies: number; rocks: number } | null = null; // TEMP [flicker]
+    let flickerFrameAt = performance.now(); // TEMP [flicker]
     function updateRocks(settings: typeof patchSettingsRef.current) {
       const rockRenderer = sharedRendererRef.current.renderer;
       const heightTexture = material.uniforms.uChunkHeightMap.value as THREE.Texture | null;
@@ -814,6 +821,13 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       grassField.update(rockRenderer, perspectiveCamera, ground, grass, grassMap, settings.landColor, settings.biome.treeSpecies, frameSeconds, atmosphereRef.current.wind);
       grassField.setFadeWidth(settings.propSettings.fadeWidth);
       grassField.applyFarTint(material.uniforms, grassMap, grass, perspectiveCamera); // past the blades, the grass color on the ground
+      // TEMP [flicker] diagnostics: what changed this frame.
+      const flickerNow = { levels: treeScatter.levelChanges, patches: patchRenderer.shownVersion, copies: groundCapture.version, rocks: rockScatter.version };
+      if (flickerLast && (flickerNow.levels !== flickerLast.levels || flickerNow.patches !== flickerLast.patches || flickerNow.copies !== flickerLast.copies || flickerNow.rocks !== flickerLast.rocks)) {
+        console.log('[flicker] frame', Math.round(performance.now() - flickerFrameAt), 'ms:', 'plant level switches', flickerNow.levels - flickerLast.levels, '| ground patches swapped', flickerNow.patches !== flickerLast.patches, '| height copies', flickerNow.copies - flickerLast.copies, '| rock set changed', flickerNow.rocks !== flickerLast.rocks);
+      }
+      flickerLast = flickerNow;
+      flickerFrameAt = performance.now();
     }
     const patchRenderer = new ChunkPatchRenderer(material, groundCaptureFragmentGlsl);
     const groundCapture = new GroundCapture(material.uniforms);

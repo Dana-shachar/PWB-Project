@@ -270,6 +270,7 @@ export class TreeScatter {
   private layoutFor: { settings: string | null; inputs: number; species: number; heightBase: number; chunkSize: number } = { settings: null, inputs: -1, species: -1, heightBase: 0, chunkSize: 0 };
   private layoutVersion = 0;
   version = 0; // counts changes to the sun-casting copies, so the shadow map redraws only then
+  levelChanges = 0; // TEMP [flicker] diagnostics: plant detail switches so far
   shadowArea = { x: 0, z: 0, radius: Infinity }; // the sun shadow's box (LandChunkCanvas.tsx): only tiles near it re-bake it
   // Detail switches don't re-bake the cached shadow (a baked shadow keeps its plant; a new caster waits for the next bake).
 
@@ -730,6 +731,7 @@ export class TreeScatter {
         mesh.instanceMatrix.needsUpdate = true;
       }
     }
+    this.levelChanges++; // TEMP [flicker]
     if (slot === 'main') plant.level = level;
     else plant.fadeLevel = level;
     if (!level) return;

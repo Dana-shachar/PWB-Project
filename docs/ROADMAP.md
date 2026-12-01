@@ -8,26 +8,27 @@
 > Current status only. Weekly reports are in `WEEKLY-PUSHES.md`. Architecture and decisions are in `SPEC.md`; bugs are in `ISSUES.md`. Outside sources are in `REFERENCES.md`. Repo layout is in `README.md`.
 
 > [!IMPORTANT]
-> **Start from here (2026-12-01):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
+> **Start from here (2026-12-01, second):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`, then `docs/DEMO-PLAN.md`. Open every plan with a "Read first:" line.*
 >
-> **State.** Committed: performance round 1 (`[B239]` partly fixed: grass picture tiling 9 reads to 2, shadows baked while walking, height copies without the three.js stall and gathered every 1.5 s, `[B220]`), and fireflies brighter, bigger and held longer (`[B241]`). Dana: grass blend and forest scattering better; performance still uneven at times; fireflies not yet seen at night.
+> **State.** Committed: black frames fixed (`[B247]`), height copies gathered while panning (`[B220]`), leaf sway at Crysis's speed (`[B246]`, still slow on Dana's machine: frame rate), night keeps saturation (`[B245]`, not seen), side panels hidden by an eye button in walk mode (H), scrolling no longer changes walk speed (`[B248]`), `docs/DEMO-PLAN.md`. TEMP logs still in code, remove when their bugs close: `[flicker]` (`LandChunkCanvas.tsx`, `levelChanges` in `treeScatter.ts`), `[walk speed]` and `[landing]` (`walkMode.ts`).
 >
-> **Next, in Dana's order:**
-> 1. **Plant animation very slow (`[B246]`):** the clock runs at real speed, so read the sway speeds in `tree.vert.glsl` and `updateTreeWind`, and compare with the grass's.
-> 2. **Colors lose saturation at night (`[B245]`):** measure one ground and one plant color at Light intensity 1 and 0.
-> 3. **Uneven frames (`[B239]`, `[B220]`):** the height copies are still the top cost in Dana's profile (1.57 s of 25 s); copy only what the CPU needs near the walker, and avoid the immediate copy after a map landing. Then the ground shader's unused features compiled out per patch (shader variants).
-> 4. **Striping after a map landing (`[B214]`).**
-> 5. Then `[B244]` (glow sliders at night), the far ground's pale color between blades, `[B243]`, `[B242]`, `[B240]`, `[B228]`, `[B232]`.
+> **Next: build trees and shrubs on the World Clock (plan approved by Dana, 2026-12-01; act 6 of `DEMO-PLAN.md`).** Read first: `SPEC.md` `[S96]`, the World Clock step above, `clockTracks` and `lifeYear` in `App.tsx`, `ClockTrack` in `clock/worldClock.ts`, `AGES` and `AGE_SHARES` in `vegetation/treeScatter.ts`. One step per test:
+> 1. A Trees track under Biome (`App.tsx`), from two saved settings `treesStart`, `treesYears` (`vegetationSettings.ts`); its start a number in the Trees section for now (dragging a start on the dock later, `clock/TrackBar.tsx`); a `treeYear` passed down like `lifeYear`.
+> 2. A seeded birth time per plant within the track (`generate`), earlier at a stand's heart, later toward clearings (from `standFactor`), so forests spread out from their cores. New: `Plant.born`, `SPREAD_SHARE`.
+> 3. Age from the clock: (tree year minus born) over years to grow; unborn plants not drawn; the age picks the young, middle or adult individual, size easing between. New: `ageAt(plant, year)`.
+> 4. A year change updates visibility and age in place, never a placement rerun; measure first what re-picking about 20,000 plants per step costs.
+> 5. Test in the tab: play the clock, frame time and plants changed per step; growth outward from stands; scrubbing back shrinks it.
+> Not in this step: species mutating over time (described in the demo as next), stored eras for smooth playback.
 >
-> **Open decisions:** two forest sliders proposed (Forest cover, Clearings), waiting on Dana. Shrubs at forest edges wait on a source.
+> **Then, before the demo (`DEMO-PLAN.md`):** walking smoothness (`[B239]`: height copies still stall 116 to 210 ms about every 1.5 s; hundreds of plant detail switches per frame while moving), the landing band (`[B214]`), the panel-hiding cost (`[B249]`, the grade's pixel ratio), a rehearsed route.
 >
-> **Then:** alien flowers in the tree builder (plan first); plants on the World Clock (step 2); submission prep (the weekly report, the README and diagram, a copy of the `ui-design` skill in the repo, the two missing REFERENCES links).
+> **Open decisions:** two forest sliders (Forest cover, Clearings); Lava and Ice planets left out of the demo (recommended).
 >
-> **Testing.** Claude tests in its own Chrome tab on localhost:5173 (Main chunk, walk mode, jump with the walk map, never on water). Measure GPU parts by hiding one part, mean frame time over three alternating rounds; the queue delay with a timed `gl.getError()`; walking spikes by timing GL calls per frame while a scripted W key walks. Recompiling all ground materials at runtime several times crashes the tab: change the code and reload instead. Find buttons by name; the map jump lands elsewhere when the window size changes.
+> **Testing.** Claude's own Chrome tab on localhost:5173 (Main chunk, walk mode, map jumps; never on water). Measure by hiding one part over three alternating rounds; the GPU queue by a timed `gl.getError()`; walking spikes by timing GL calls per frame under a scripted W key. Prove a cause with a log before fixing (Dana: "be sure of the issue before fixing"). Reload the tab after code changes.
 >
-> **Open bugs:** `[B239]`, `[B220]`, `[B246]`, `[B245]`, `[B214]`, `[B241]`, `[B244]`, `[B242]`, `[B243]`, `[B240]`, `[B228]`, `[B232]`, `[B221]`, `[B222]`, `[B223]`, `[B225]`.
+> **Open bugs:** `[B239]`, `[B220]`, `[B246]`, `[B248]`, `[B249]`, `[B214]`, `[B245]`, `[B241]`, `[B244]`, `[B242]`, `[B243]`, `[B240]`, `[B228]`, `[B232]`, `[B221]`, `[B222]`, `[B223]`, `[B225]`.
 >
-> **Rules learned.** "You build it" means build it here, not an agent. Order work by measured milliseconds, not triangle counts. Explain in plain words what's being checked and why.
+> **Rules learned.** Be sure of the cause before any fix: a log or measurement first, even when the mechanism is clear in code. Explain in plain words what is being checked and why.
 ---
 
 ## 🧭 Direction
