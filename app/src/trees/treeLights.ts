@@ -22,6 +22,7 @@ const LIFE_MIN = 4;
 const LIFE_MAX = 10;
 const FLARE_SHARE = 0.1; // the quick rise
 const DARK_SHARE = 0.2; // the gap before it returns elsewhere
+const HOLD_SHARE = 0.5; // share of its lit time at full before it fades (Dana: barely visible when it faded at once)
 
 const vertexShader = `
 uniform float uTime;
@@ -54,9 +55,9 @@ void main() {
   // positions hundreds of km out, the small drift was rounded into jumps on the chunk.
   vec4 view = modelViewMatrix * vec4(spot + drift * uDrift, 1.0);
   gl_Position = projectionMatrix * view;
-  // The opacity: a quick flare, a slow fade, then dark until the next life; a light flicker on top.
+  // The opacity: a quick flare, held, a slow fade, then dark until the next life; a light flicker on top.
   float lit = life / (1.0 - ${DARK_SHARE.toFixed(2)});
-  float envelope = lit >= 1.0 ? 0.0 : smoothstep(0.0, ${FLARE_SHARE.toFixed(2)}, lit) * (1.0 - smoothstep(${FLARE_SHARE.toFixed(2)}, 1.0, lit));
+  float envelope = lit >= 1.0 ? 0.0 : smoothstep(0.0, ${FLARE_SHARE.toFixed(2)}, lit) * (1.0 - smoothstep(${HOLD_SHARE.toFixed(2)}, 1.0, lit));
   vPulse = envelope * (0.85 + 0.15 * sin(uTime * aRate + phase * 3.0));
   gl_PointSize = uSize * aSize * (0.85 + 0.3 * vPulse) * projectionMatrix[1][1] * 300.0 / max(-view.z, 1e-3);
   float sizes = length(view.xyz) / max(uTreeSize, 1e-3);

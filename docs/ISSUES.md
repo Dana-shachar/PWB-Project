@@ -1676,6 +1676,7 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B214] Gray band and striping in walk mode · `wrong but workable`
 **🔴 Open** · **Where:** `nearestShore` in `scene/walkMode.ts`, the loading order
 - 2026-11-26, measured once: the walk-mode start landed on a lake's surface, 1.4 km above its floor; the gray band was the water seen edge-on at eye level. The landing spot is chosen dry by the coarse map on purpose (an earlier fix), and the coarse map misses this lake.
+- Dana, 2026-12-01: the striping shows whenever she lands with the walk map.
 - Seen 2026-11-18 several times: a flat gray band across the view in walk mode, and vertical stripes on slopes, while ground patches load. Same family as the loading order (`[B192]`).
 - Next: the `[ground]` console log (patches shown, wanted, heights, waiting) while it happens.
 - ![](screenshots/2026-11-18-walk-striping-floating-rocks.png)
@@ -1708,9 +1709,11 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Fixed: each patch's ground color is baked once into a texture and the drawn ground reads it (`[S99]`). Walk mode measured 12.8 to 15 ms of GPU per frame, 103 to 117 fps.
 
 ### [B220] The far height window's refresh copies 4 MB back each time · `wrong but workable`
-**🔴 Open** · **Where:** `GroundMirror.flush` in `voxel/groundCapture.ts`
+**🟡 Built 2026-12-01, not yet tested by Dana** · **Where:** `GroundMirror.flush`, `GroundCapture.update` in `voxel/groundCapture.ts`, `scene/gpuRead.ts`
 - The far window is redrawn whole each 100 m the eye moves (up and down too), and the mirror then copies the whole window: 12 in 3 s while the camera dropped, 1,006 ms blocked.
-- Agreed fix not built: a refresh-only redraw (heights move under 1 m) skips the mirror; only strips, changes and key changes copy.
+- Built: the 100 m refresh redraws without a copy back; strips gained by walking are gathered and copied at most every 1.5 s (`MIRROR_MIN_GAP_MS`); a new or changed ground still copies at once.
+- Each copy stalled for two reasons: three.js's `readRenderTargetPixelsAsync` asks `getParameter` whether float pixels are readable, a synchronous round trip to Chrome's GPU process (78 to 82 ms); now `readTargetAsync` skips it. The final `getBufferSubData` still waits behind the GPU's queue (46 to 78 ms), since any call that needs an answer from Chrome's GPU process waits for its queued work (`getError` alone took 75 to 94 ms). Limiting frames in flight with a fence failed: Chrome reports fences late, and frames dropped to about 4 a second.
+- Dana's profile, 2026-12-01: `getBufferSubData` still the largest item, 1.57 s of 25 s; landing with the map forces an immediate copy.
 
 ### [B221] Leaf flutter near the camera measured from the coarse height · `minor`
 **🔴 Open** · **Where:** the `near` factor in `shaders/trees/tree.vert.glsl`
@@ -1792,22 +1795,25 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - A look change bumped the species version, which tree placement watches, so every Glow or hue change re-placed all trees (Dana: "it adds trees in the distance"). Now a separate `lookVersion` that only the maps follow. Cause confirmed in code, not on screen.
 
 ### [B239] Everything lags in walk mode: the ground again · `blocks work`
-**🔴 Open, cause narrowed** · **Where:** the drawn ground, `voxel/ChunkPatchRenderer.ts` (same family as `[B219]`)
+**🟡 Partly fixed 2026-12-01** · **Where:** the drawn ground, `voxel/ChunkPatchRenderer.ts` (same family as `[B219]`)
 - Not the grass: hiding all grass (blades and its ground color) left the frame at 21.1 ms both ways, and the blades past 120 m cost about 1 ms. Not the animation clock: wind, plants and clouds advance in real time.
 - Measured by hiding one part at a time (mean frame time, three rounds): the ground takes the frame from 23.2 ms to 8.3 ms; water 1.4 ms, sky 0.5, trees, shrubs and grass about 0. Switching off the ground's shadows, biome color, moss and grass color changed nothing, and half resolution saved only 5 ms, so it is the ground's geometry (331 pieces, about 509k triangles), likely `[B219]`'s open far triangles.
 - The glow halo adds about 5 ms (a second scene draw and 15 blur passes).
 - The Debug view's Timing read 37 to 50 ms for the same still view and about twice the real frame time on this Mac, so it can't settle parts of a few ms.
 - Dana, 2026-11-30, after the forest round: animation still looks stuck, uneven frames. Measured standing still: 21 to 23 ms average with frames up to 40 ms.
 - Made worse by the forest round (`[S102]`), Dana's readout at 20:11: frame 57.6 ms (17 fps), 800 plants at middle detail and 2.93 million triangles (135 and 509k before), sun shadows 23.7 ms (every drawn plant also draws into the shadow map). Fix this first.
-- Next: hide one ground detail level at a time to find which holds the cost.
+- 2026-12-01, at a forest spot: GPU-bound (our code 2 to 9 ms of a 26 ms frame). The ground's pixel shader held about 9.7 ms; its vertices are nearly free, and the triangle budget barely changes the count (CDLOD keeps about 21 patches per ring). Inside it the grass picture's tiling read the texture 9 times per pixel and cost about 3.7 ms even where its block was switched off by a uniform (register pressure: a large shader slows every pixel). Now Quilez's technique 3, two reads.
+- Shadows while walking were redrawn every frame (the box followed the eye, and any plant's detail switch counted): now baked until the eye walks 30 m or plants are placed near it (`WALK_SHADOW_REBAKE_KM`, `shadowArea`); 4 redraws in 4 s of walking, was 133.
+- Measured after: standing 26 to 20 ms a frame (frames over 40 ms 21 of 114 to 2 of 148), walking 30 to 18 ms (27 of 134 to 3 of 222). Dana: still uneven at times. What's left: the height copies (`[B220]`), then the ground shader's unused features compiled out per patch (shader variants, as engines' keywords and permutations).
 
 ### [B240] Parts of a near tree flicker · `wrong but workable`
 **🔴 Open, unmeasured** · **Where:** suspects `lodFade.glsl` (two detail levels drawn together during their dissolve), overlapping leaf parts fighting for depth, or the new distance-fade dither
 - Dana, 2026-11-30: a close tree's leaves and limbs flicker in patches. ![](screenshots/2026-11-30-tree-flicker.png)
 
 ### [B241] Fireflies barely visible · `wrong but workable`
-**🔴 Open, unmeasured** · **Where:** `trees/treeLights.ts`, `FIREFLY_SIZE` and the brightness in `vegetation/treeScatter.ts`
-- Dana, 2026-11-30, after the fixes in `[B235]`: she barely sees them. Suspects: the size halved on the chunk, the day dimming, the new dark gap in each life.
+**🟡 Fix built 2026-12-01, not seen at night** · **Where:** `trees/treeLights.ts`, `FIREFLY_SIZE` and `FIREFLY_BRIGHTNESS` in `vegetation/treeScatter.ts`
+- Dana, 2026-11-30, after the fixes in `[B235]`: she barely sees them. In code: the chunk drew them at half the Tree view's size and half its brightness even at night, and each life began fading right after its flare.
+- Built: brightness 1 (the Tree view's at night), size 0.75, each life held at full for half its lit time (`HOLD_SHARE`).
 
 ### [B242] A 72 ms frame when placement swaps in · `minor`
 **🔴 Open** · **Where:** the swap in `TreeScatter.update`, `vegetation/treeScatter.ts`
@@ -1820,6 +1826,14 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B244] Glow sliders don't work at night · `wrong but workable`
 **🔴 Open, not reproduced** · **Where:** `uGlow`, `uGlowScale` in `shaders/trees/tree.frag.glsl`, `postRender` in `voxel/LandChunkCanvas.tsx`
 - Dana, 2026-11-30, at night. By day, typing Glow 1 for a species changed its 18 drawn leaf parts at once and full glow shows clearly up close; her case (night, dragging the slider) is still to rerun.
+
+### [B245] Colors lose saturation at night · `wrong but workable`
+**🔴 Open, unmeasured** · **Where:** suspects the night dimming of sky, haze and fill with Light intensity (`[S100]`)
+- Dana, 2026-12-01: at Light intensity 0 the colors look less saturated.
+
+### [B246] Plant animation looks very slow · `wrong but workable`
+**🔴 Open, unmeasured** · **Where:** the sway in `shaders/trees/tree.vert.glsl`, `updateTreeWind` in `trees/treeLook.ts`
+- Dana, 2026-12-01. Measured 2026-11-30: the animation clock runs at real speed (1.98 s in 1.98 s), so the sway itself or slow frames.
 
 ## 🏗️ Architecture
 

@@ -44,7 +44,7 @@ const LODS = [
   // Screen pixels (device) of the plant's larger side. Pictures only below CELL_PIXELS, so one is never stretched
   // (the far-mesh level drew 5.6 of 6.5 million triangles, measured 2026-11-18, so it stays off).
   { leafTriangles: 8000, segments: null, minPixels: 600, casts: true },
-  { leafTriangles: 1500, segments: [4, 3, 3, 3], minPixels: Math.round(CELL_PIXELS * 0.6), casts: false }, // levels 1 and 2 share the lighter trunk
+  { leafTriangles: 1500, segments: [4, 3, 3, 3], minPixels: Math.round(CELL_PIXELS * 0.6), casts: true }, // levels 1 and 2 share the lighter trunk; casts too, so a close-middle switch keeps the baked shadow
   { leafTriangles: 300, segments: [4, 3, 3, 3], minPixels: Infinity, casts: false }, // off: pictures are cheaper
   { leafTriangles: 0, segments: null, minPixels: 0, casts: false, impostor: true }, // a picture of the plant (impostor.ts)
 ];
@@ -75,14 +75,14 @@ const SHRUB_SHADE_TOLERANCE = 0.4; // Makowski's s_tol for shrubs: their growth 
 const GRASS_SHADE_TOLERANCE = 0.25; // grass under a closed canopy: undergrowth as the trees' inverse (Horizon Zero Dawn). Inferred, TUNABLE
 const TRUNK_CLEAR_SHARE = 0.3; // shrubs keep this share of a tree's crown radius clear around its trunk. TUNABLE
 const SIZE_SPREAD = 0.25; // each plant's size, ± this share. TUNABLE
-// Fireflies on the chunk: plants within this reach carry them; half the Tree view's size and brightness. TUNABLE
+// Fireflies on the chunk: plants within this reach carry them. TUNABLE
 const FIREFLY_REACH_KM = 0.04;
-const FIREFLY_SIZE = 0.5;
+const FIREFLY_SIZE = 0.75; // Dana, 2026-12-01: barely visible at 0.5
 // On chunk trees leaves are meters wide, so the Tree view's drift (a share of leaf size) swept meters at about 5 m/s (Dana:
 // everywhere, too fast). Capped here in meters and slowed. TUNABLE
 const FIREFLY_DRIFT_METERS = 1;
 const FIREFLY_DRIFT_SPEED = 0.25;
-const FIREFLY_BRIGHTNESS = 0.5;
+const FIREFLY_BRIGHTNESS = 1; // the Tree view's at night (Dana, 2026-12-01: barely visible at 0.5)
 const SINK_SHARE = 0.02; // sunk into the ground by this share of its height, so slopes show no gap. TUNABLE
 
 // Look and light are the chunk's (chunkTreeMaterial); this only fills the Tree view's lighting fields until then.
@@ -270,6 +270,8 @@ export class TreeScatter {
   private layoutFor: { settings: string | null; inputs: number; species: number; heightBase: number; chunkSize: number } = { settings: null, inputs: -1, species: -1, heightBase: 0, chunkSize: 0 };
   private layoutVersion = 0;
   version = 0; // counts changes to the sun-casting copies, so the shadow map redraws only then
+  shadowArea = { x: 0, z: 0, radius: Infinity }; // the sun shadow's box (LandChunkCanvas.tsx): only tiles near it re-bake it
+  // Detail switches don't re-bake the cached shadow (a baked shadow keeps its plant; a new caster waits for the next bake).
 
   // shared: the chunk material's uniforms, so trees take its light, shade and haze.
   constructor(shared: Record<string, THREE.IUniform>) {
@@ -447,6 +449,7 @@ export class TreeScatter {
       if (tile.previous) this.hideAll(tile.previous);
       this.tiles.delete(key);
       this.changedPatches = true;
+      if (tile.distance < this.shadowArea.radius + TILE_KM) this.version++;
     }
     // New tiles are placed nearest first, in slices across frames, up to the plant cap.
     let placed = 0;
@@ -479,6 +482,7 @@ export class TreeScatter {
         }
         else {
           tile.plants = step.value;
+          if (distance < this.shadowArea.radius + TILE_KM) this.version++; // placed near the shadow: re-bake it
           placed += step.value.length;
           this.changedPatches = true;
         }
@@ -725,7 +729,6 @@ export class TreeScatter {
         mesh.count = old.members.length;
         mesh.instanceMatrix.needsUpdate = true;
       }
-      if (old.meshes[0].castShadow) this.version++;
     }
     if (slot === 'main') plant.level = level;
     else plant.fadeLevel = level;
@@ -741,7 +744,6 @@ export class TreeScatter {
       mesh.count = level.members.length;
       mesh.instanceMatrix.needsUpdate = true;
     }
-    if (level.meshes[0].castShadow) this.version++;
   }
 
   private hideAll(plants: Plant[]): void {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import groundReduceVertex from '../shaders/terrain/groundReduce.vert.glsl?raw';
 import groundReduceFragment from '../shaders/terrain/groundReduce.frag.glsl?raw';
+import { readTargetAsync } from '../scene/gpuRead';
 
 // The shown ground, and a way to draw it with its unlit capture materials (voxel/ChunkPatchRenderer.ts).
 export interface CaptureGround {
@@ -30,6 +31,9 @@ const EYE_REFRESH_KM = 0.08;
 // The CPU's copy of each window, in cells of the lowest and highest drawn ground (8 m near, 78 m far). TUNABLE
 const MIRROR_CELLS = 512;
 const MISSING = -2147483648; // a mirror cell holding no ground yet
+// Each copy back waits behind the GPU's queue in Chrome (46 to 78 ms measured 2026-12-01), so a moving eye's new strips,
+// which lie at the window's far edge, are gathered and copied at most this often. TUNABLE
+const MIRROR_MIN_GAP_MS = 1500;
 
 type Rect = { minX: number; minY: number; maxX: number; maxY: number }; // world (x, -z)
 
@@ -104,6 +108,7 @@ class GroundMirror {
   private readonly writtenBy = new Int32Array(MIRROR_CELLS * MIRROR_CELLS);
   private pending: { minX: number; minY: number; maxX: number; maxY: number } | null = null; // slots shrunk this frame
   private request = 0;
+  private flushedAt = -Infinity;
   private readonly onChange: () => void;
 
   constructor(texels: number, onChange: () => void) {
@@ -145,9 +150,11 @@ class GroundMirror {
   }
 
   // Once a frame: one copy of every slot shrunk this frame, written back for the world cells they held when asked.
-  flush(renderer: THREE.WebGLRenderer, origin: THREE.Vector2): void {
+  flush(renderer: THREE.WebGLRenderer, origin: THREE.Vector2, now = false): void {
     const box = this.pending;
     if (!box || !Number.isFinite(origin.x)) return;
+    if (!now && performance.now() - this.flushedAt < MIRROR_MIN_GAP_MS) return;
+    this.flushedAt = performance.now();
     this.pending = null;
     const width = box.maxX - box.minX;
     const height = box.maxY - box.minY;
@@ -155,7 +162,7 @@ class GroundMirror {
     const firstY = origin.y / this.cellTexels;
     const request = ++this.request;
     const values = new Float32Array(width * height * 4);
-    void renderer.readRenderTargetPixelsAsync(this.target, box.minX, box.minY, width, height, values).then(() => {
+    void readTargetAsync(renderer, this.target, box.minX, box.minY, width, height, values).then(() => {
       const wrap = (value: number) => ((value % MIRROR_CELLS) + MIRROR_CELLS) % MIRROR_CELLS;
       for (let row = 0; row < height; row++) {
         for (let column = 0; column < width; column++) {
@@ -237,12 +244,17 @@ export class GroundCapture {
     const draw = (window: CaptureWindow, whole: boolean) => {
       const next = window.originFor(inputs.eye);
       const moved = next.clone().sub(window.origin);
-      const jumped = whole || !Number.isFinite(moved.x) || Math.abs(moved.x) >= window.texels || Math.abs(moved.y) >= window.texels;
+      const originJumped = !Number.isFinite(moved.x) || Math.abs(moved.x) >= window.texels || Math.abs(moved.y) >= window.texels;
+      const jumped = whole || originJumped;
+      // The far window's 100 m refresh: heights move under 1 m, so it's redrawn without a copy back ([B220]); only the
+      // gained strips and changed areas below are copied, as on any other frame.
+      const refreshOnly = whole && !all && !originJumped;
       const old = window.rect();
       window.origin.copy(next);
       const now = window.rect();
       const rects: Rect[] = [];
-      if (jumped) rects.push(now);
+      if (refreshOnly) this.drawRect(renderer, ground, window, now, inputs, false);
+      if (jumped && !refreshOnly) rects.push(now);
       else {
         // The strips the window gained: columns past the old edge, then rows past it (clipmaps' L-shaped update).
         if (moved.x > 0) rects.push({ ...now, minX: old.maxX });
@@ -257,8 +269,10 @@ export class GroundCapture {
     draw(this.near, all);
     draw(this.far, farWhole);
     if (farWhole) this.farDrawnAt.copy(inputs.eye);
-    this.near.mirror.flush(renderer, this.near.origin);
-    this.far.mirror.flush(renderer, this.far.origin);
+    // A new ground (or one changed under the plants) is copied at once; strips gained by walking wait for the gap.
+    const urgent = all || changed.length > 0;
+    this.near.mirror.flush(renderer, this.near.origin, urgent);
+    this.far.mirror.flush(renderer, this.far.origin, urgent);
     const block = this.eyeBlock?.rect;
     this.updateEye(renderer, ground, inputs, all || !block || changed.some((rect) => clip(rect, block) !== null));
   }
@@ -302,14 +316,14 @@ export class GroundCapture {
     const heights = new Float32Array(EYE_TEXELS * EYE_TEXELS * 4);
     const request = ++this.eyeRequest;
     this.eyeReading = true;
-    void renderer.readRenderTargetPixelsAsync(this.eyeTarget, 0, 0, EYE_TEXELS, EYE_TEXELS, heights).then(() => {
+    void readTargetAsync(renderer, this.eyeTarget, 0, 0, EYE_TEXELS, EYE_TEXELS, heights).then(() => {
       this.eyeReading = false;
       if (request === this.eyeRequest) this.eyeBlock = { rect, heights };
     });
   }
 
   // A world rect into its window, split where it wraps past the texture's edge.
-  private drawRect(renderer: THREE.WebGLRenderer, ground: CaptureGround, window: CaptureWindow, rect: Rect | null, inputs: GroundCaptureInputs): void {
+  private drawRect(renderer: THREE.WebGLRenderer, ground: CaptureGround, window: CaptureWindow, rect: Rect | null, inputs: GroundCaptureInputs, mirrored = true): void {
     if (!rect) return;
     const size = window.texelSize;
     const startX = Math.floor(rect.minX / size + 1e-6);
@@ -324,7 +338,7 @@ export class GroundCapture {
         const world = { minX: x * size, maxX: (x + columns) * size, minY: y * size, maxY: (y + rows) * size };
         const area = new THREE.Vector4(wrap(x), wrap(y), columns, rows);
         this.render(renderer, ground, window.target, area, world, inputs);
-        window.mirror.reduce(renderer, window.target.texture, area);
+        if (mirrored) window.mirror.reduce(renderer, window.target.texture, area);
         y += rows;
       }
       x += columns;

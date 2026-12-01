@@ -1,6 +1,6 @@
 # Roadmap
 
-`Last updated: 2026-11-30`
+`Last updated: 2026-12-01`
 
 *Where the project stands and what gets built next, by stage and feature.*
 
@@ -8,26 +8,26 @@
 > Current status only. Weekly reports are in `WEEKLY-PUSHES.md`. Architecture and decisions are in `SPEC.md`; bugs are in `ISSUES.md`. Outside sources are in `REFERENCES.md`. Repo layout is in `README.md`.
 
 > [!IMPORTANT]
-> **Start from here (2026-11-30, fourth):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
+> **Start from here (2026-12-01):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
 >
-> **State.** Committed this round, Dana saw it and said it looks better: fireflies placed again, slowed and capped to 1 m of drift, and living in cycles (`[B235]`); the grass edge in four blade levels (`[B237]`); forests: swap in when done, clusters by Spread (`[B236]`), territories per species, stands and clearings (`[S102]`).
+> **State.** Committed: performance round 1 (`[B239]` partly fixed: grass picture tiling 9 reads to 2, shadows baked while walking, height copies without the three.js stall and gathered every 1.5 s, `[B220]`), and fireflies brighter, bigger and held longer (`[B241]`). Dana: grass blend and forest scattering better; performance still uneven at times; fireflies not yet seen at night.
 >
-> **Next, in this order (Dana's word over this list):**
-> 1. **Fireflies barely visible (`[B241]`):** measure their size on screen and brightness at night before changing anything.
-> 2. **Uneven frames (`[B239]`):** the ground holds about 15 of 23 ms; hide one ground detail level at a time to find which, then plan from how engines draw far terrain (coarser far meshes, fewer pieces).
-> 3. **Glow sliders at night (`[B244]`):** rerun Dana's case in the test tab (night, drag a near tree's and a near shrub's Glow), read `uGlow` and the halo before and after.
-> 4. **Far ground between grass blades reads pale:** measure its color against the blades' first.
-> 5. Small: the stand seed from the planet's (`[B243]`); the 72 ms swap hitch (`[B242]`); then `[B240]`, `[B228]`, `[B232]`.
+> **Next, in Dana's order:**
+> 1. **Plant animation very slow (`[B246]`):** the clock runs at real speed, so read the sway speeds in `tree.vert.glsl` and `updateTreeWind`, and compare with the grass's.
+> 2. **Colors lose saturation at night (`[B245]`):** measure one ground and one plant color at Light intensity 1 and 0.
+> 3. **Uneven frames (`[B239]`, `[B220]`):** the height copies are still the top cost in Dana's profile (1.57 s of 25 s); copy only what the CPU needs near the walker, and avoid the immediate copy after a map landing. Then the ground shader's unused features compiled out per patch (shader variants).
+> 4. **Striping after a map landing (`[B214]`).**
+> 5. Then `[B244]` (glow sliders at night), the far ground's pale color between blades, `[B243]`, `[B242]`, `[B240]`, `[B228]`, `[B232]`.
 >
-> **Open decisions:** two forest sliders proposed (Forest cover from `STAND_BOOST` and `STAND_CROWDING`, Clearings from `CLEARING_SHARE`), waiting on Dana. Shrubs at forest edges wait on a source.
+> **Open decisions:** two forest sliders proposed (Forest cover, Clearings), waiting on Dana. Shrubs at forest edges wait on a source.
 >
-> **Then:** alien flowers in the tree builder (Dana: "weird alien flowers"; plan first); plants on the World Clock (step 2); submission prep (the weekly report, the README and diagram, a copy of the `ui-design` skill in the repo, the two missing REFERENCES links).
+> **Then:** alien flowers in the tree builder (plan first); plants on the World Clock (step 2); submission prep (the weekly report, the README and diagram, a copy of the `ui-design` skill in the repo, the two missing REFERENCES links).
 >
-> **Testing.** Claude tests in its own Chrome tab on localhost:5173 (Main chunk, walk mode, jump with the walk map, never measure on water), restoring every value it changes. Reliable measure there: hide one part, mean frame time over three alternating rounds; the Debug view's Timing is too noisy on this Mac for parts under 5 ms. Hot reload keeps old instances: reload the tab after a code change.
+> **Testing.** Claude tests in its own Chrome tab on localhost:5173 (Main chunk, walk mode, jump with the walk map, never on water). Measure GPU parts by hiding one part, mean frame time over three alternating rounds; the queue delay with a timed `gl.getError()`; walking spikes by timing GL calls per frame while a scripted W key walks. Recompiling all ground materials at runtime several times crashes the tab: change the code and reload instead. Find buttons by name; the map jump lands elsewhere when the window size changes.
 >
-> **Open bugs:** `[B239]`, `[B241]`, `[B244]`, `[B242]`, `[B243]`, `[B240]`, `[B228]`, `[B232]`, `[B220]`, `[B221]`, `[B222]`, `[B223]`, `[B214]`, `[B225]`.
+> **Open bugs:** `[B239]`, `[B220]`, `[B246]`, `[B245]`, `[B214]`, `[B241]`, `[B244]`, `[B242]`, `[B243]`, `[B240]`, `[B228]`, `[B232]`, `[B221]`, `[B222]`, `[B223]`, `[B225]`.
 >
-> **Rules learned this round.** "You build it" means build it here, not an agent. Measure the way Dana tests before fixing. Don't ask her to judge by eye what a measurement can settle.
+> **Rules learned.** "You build it" means build it here, not an agent. Order work by measured milliseconds, not triangle counts. Explain in plain words what's being checked and why.
 ---
 
 ## 🧭 Direction

@@ -199,26 +199,27 @@ float plantZoneShare(float raw, vec2 chunkUv) {
   return peak * shore;
 }
 
-// Texture repetition removal (Quilez, "Texture Repetition", technique 1): each tile cell samples the picture at its
-// own random offset, blended by distance to the cell centers, with the same derivatives so mipmaps stay right.
+// Texture repetition removal (Quilez, "Texture Repetition", technique 3): two reads at offsets picked by a smooth noise
+// index, blended; technique 1's nine reads cost about 3.7 ms of GPU a frame in walk mode (measured 2026-12-01).
+float tileIndexNoise(vec2 uv, vec2 cellBase) {
+  vec2 cell = floor(uv);
+  vec2 f = fract(uv);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  vec2 i = mod(cell + cellBase, 4096.0); // whole tile indices, so it stays fixed to the ground far from the origin
+  return mix(mix(hash1(i), hash1(i + vec2(1.0, 0.0)), u.x), mix(hash1(i + vec2(0.0, 1.0)), hash1(i + vec2(1.0, 1.0)), u.x), u.y);
+}
 vec3 grassCardTile(vec2 uv, vec2 cellBase) {
-  vec2 cell = floor(uv) + cellBase; // the whole tile index, for each tile's own random offset
-  vec2 within = fract(uv);
   vec2 dx = dFdx(uv);
   vec2 dy = dFdy(uv);
-  vec3 sum = vec3(0.0);
-  float weights = 0.0;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 g = vec2(float(i), float(j));
-      vec2 o = 0.5 * hash2(mod(cell + g, 4096.0)) + 0.5; // 0 to 1
-      vec2 r = g - within + o;
-      float w = exp(-5.0 * dot(r, r));
-      sum += w * textureGrad(uGrassCard, uv + o, dx, dy).rgb;
-      weights += w;
-    }
-  }
-  return sum / weights;
+  float index = tileIndexNoise(uv * 0.5 + fract(cellBase * 0.5), floor(cellBase * 0.5)) * 8.0; // one index cell per two tiles
+  float pattern = floor(index);
+  float blend = fract(index);
+  vec2 offsetA = sin(vec2(3.0, 7.0) * pattern);
+  vec2 offsetB = sin(vec2(3.0, 7.0) * (pattern + 1.0));
+  vec3 colorA = textureGrad(uGrassCard, uv + offsetA, dx, dy).rgb;
+  vec3 colorB = textureGrad(uGrassCard, uv + offsetB, dx, dy).rgb;
+  vec3 difference = colorA - colorB;
+  return mix(colorA, colorB, smoothstep(0.2, 0.8, blend - 0.1 * (difference.x + difference.y + difference.z)));
 }
 // Value noise from a camera-relative position plus its whole cell, so it stays fixed to the ground far from the origin;
 // faded where a cell gets smaller than a pixel, so it never sparkles (band-limiting).

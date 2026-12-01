@@ -170,6 +170,7 @@ export class RockScatter {
   private box = new THREE.Box3();
   private dirty = false;
   version = 0; // counts changes to the set of drawn rocks, so the sun's shadow map redraws only then
+  shadowArea = { x: 0, z: 0, radius: Infinity }; // the sun shadow's box (LandChunkCanvas.tsx): only rocks inside it change the shadow
   private drawnSignature = '';
   private worldScale = { value: 1 };
   private lastFill = new THREE.Vector3(Infinity, 0, 0);
@@ -517,8 +518,10 @@ export class RockScatter {
     let idSum = 0;
     let idMix = 0;
     for (const { rock } of shown.slice(0, MAX_ROCKS)) {
-      idSum = (idSum + rock.id) >>> 0;
-      idMix = (idMix + Math.imul(rock.id, 2654435761)) >>> 0;
+      if (Math.hypot(rock.center.x - this.shadowArea.x, rock.center.z - this.shadowArea.z) < this.shadowArea.radius) {
+        idSum = (idSum + rock.id) >>> 0;
+        idMix = (idMix + Math.imul(rock.id, 2654435761)) >>> 0;
+      }
       const mesh = this.meshes[rock.shape];
       const index = counts[rock.shape];
       if (index >= mesh.instanceMatrix.count) continue;
@@ -527,7 +530,7 @@ export class RockScatter {
       counts[rock.shape]++;
     }
     // The same rocks in a new order don't change any shadow; a different set does.
-    const signature = `${Math.min(shown.length, MAX_ROCKS)}:${idSum}:${idMix}`;
+    const signature = `${idSum}:${idMix}`;
     if (signature !== this.drawnSignature) {
       this.drawnSignature = signature;
       this.version++;

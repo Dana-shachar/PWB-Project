@@ -65,6 +65,8 @@ const SHADOW_HALF_SIZE = 1.5;
 // cascade of cascaded shadow maps, sized to the view). Rocks further out fade at its edge. TUNABLE
 const WALK_SHADOW_HALF_SIZE = 0.1;
 const SHADOW_MAP_SIZE = 4096;
+// Walking, the shadow is baked around the eye and kept until it walks this far, then re-baked (cached shadow maps). TUNABLE
+const WALK_SHADOW_REBAKE_KM = 0.03;
 const SHADOW_LIGHT_DISTANCE = 5; // how often the walk map is redrawn while walking. Inferred, TUNABLE
 
 export interface LandChunkCanvasHandle {
@@ -731,6 +733,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     scene.add(sunShadow, sunShadow.target);
     const shadowRotation = new THREE.Matrix4();
     let shadowKey = '';
+    const shadowBakedAt = new THREE.Vector3(Infinity, 0, 0); // where the walk shadow was last centered
     const shadowCenter = new THREE.Vector3();
     function updateSunShadow(settings: typeof patchSettingsRef.current, renderer: THREE.WebGLRenderer) {
       if (!renderer.shadowMap.enabled) renderer.shadowMap.enabled = true;
@@ -747,8 +750,13 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       }
       const texel = (2 * halfSize) / SHADOW_MAP_SIZE;
       // Centered on the ground being viewed: under the eye when walking, the orbit point otherwise.
-      shadowCenter.copy(walkMode.active ? perspectiveCamera.position : orbitControls.target).applyMatrix4(shadowRotation.clone().transpose());
+      if (!walkMode.active || shadowBakedAt.distanceTo(perspectiveCamera.position) > WALK_SHADOW_REBAKE_KM) shadowBakedAt.copy(perspectiveCamera.position);
+      shadowCenter.copy(walkMode.active ? shadowBakedAt : orbitControls.target).applyMatrix4(shadowRotation.clone().transpose());
       shadowCenter.set(Math.round(shadowCenter.x / texel) * texel, Math.round(shadowCenter.y / texel) * texel, shadowCenter.z).applyMatrix4(shadowRotation);
+      // Only changes inside the box redraw the cached shadow (the box's corner reach, plus a margin for crowns).
+      const shadowArea = { x: shadowCenter.x, z: shadowCenter.z, radius: halfSize * 1.5 };
+      rockScatter.shadowArea = shadowArea;
+      treeScatter.shadowArea = shadowArea;
       sunShadow.target.position.copy(shadowCenter);
       sunShadow.position.copy(shadowCenter).addScaledVector(toSun, SHADOW_LIGHT_DISTANCE);
       sunShadow.target.updateMatrixWorld();

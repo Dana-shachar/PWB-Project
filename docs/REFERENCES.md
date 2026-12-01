@@ -287,6 +287,16 @@
 - Used (`trees/treeBloom.ts`): leaves and fireflies on layer 1; the leaves draw only their glow in that pass, so only the glow spreads. Unlike the example, only the pass's blurred halo (its `renderTargetsHorizontal[0]`) is added, since its final step adds the halo onto the sharp input too, and the view already has the sharp glow: added twice, glowing parts clipped to white. The glow image is half the view's resolution, as engines build bloom from a smaller image. Measured in the Tree view at 120 Hz: at full resolution 13 of 240 frames took over 12 ms, at half none, the same as with bloom off. The three.js source read from the installed package, 2026-11-17.
 - *[UnrealBloomPass docs](https://threejs.org/docs/pages/UnrealBloomPass.html) · [selective bloom thread](https://discourse.threejs.org/t/selective-unrealbloompass-issues/9331). Search results 2026-11-17*
 
+**Texture repetition removal** · Quilez, "Texture Repetition" · `method used`
+- Technique 1 samples a tile's picture at each neighboring cell's random offset (9 reads); technique 3 picks two of eight offset patterns by a smooth noise index and blends them (2 reads).
+- Used: the far grass picture on the ground (`grassCardTile` in `shaders/terrain/chunk.frag.glsl`), technique 3 since 2026-12-01 (technique 1 cost about 3.7 ms a frame).
+- *[Quilez, "Texture Repetition"](https://iquilezles.org/articles/texturerepetition/). Recalled, not re-read: flagged.*
+
+**Non-blocking GPU read-back** · MDN, "WebGL best practices" · `method used`
+- Read into a pixel buffer, set a fence, poll it, then copy out. In Chrome the final copy still waits behind the GPU process's queued work.
+- Used: `readTargetAsync` in `scene/gpuRead.ts`, without three.js's readable-type check (a synchronous `getParameter`).
+- *[MDN, WebGL best practices](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices) · [WebKit bug 235002](https://bugs.webkit.org/show_bug.cgi?id=235002). Search results 2026-11-30.*
+
 **Stateless particles** · Lutz Latta, "Building a Million Particle System" (GDC 2004) · `method used`
 - A particle's state is worked out from its birth time and its own random numbers each frame, with nothing stored or updated on the CPU.
 - Used: each firefly's lives (flare, fade, dark, then its next spot) in `trees/treeLights.ts`. Recalled, not re-read: flagged.

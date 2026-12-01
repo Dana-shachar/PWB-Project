@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ChunkLakesRequest } from '../rivers/chunkLakes.worker';
 import type { RiverClimate } from '../rivers/riverClimate';
+import { readTargetAsync } from '../scene/gpuRead';
 
 const NO_LAKE = -1000; // NO_CHUNK_LAKE in rivers/chunkLakes.worker.ts
 const SEA_ALWAYS_REACHES = -1000; // before a solve, the sea shows wherever the ground is below it
@@ -46,7 +47,7 @@ export class ChunkLakes {
     if (!enabled && !groundChanged) return;
     const size = preview.target.width;
     const buffer = new Float32Array(size * size * 4);
-    void renderer.readRenderTargetPixelsAsync(preview.target, 0, 0, size, size, buffer).then(() => {
+    void readTargetAsync(renderer, preview.target, 0, 0, size, size, buffer).then(() => {
       if (requestId !== this.requestId) return;
       const ground = new Float32Array(size * size);
       const planetLakes = new Float32Array(size * size);
