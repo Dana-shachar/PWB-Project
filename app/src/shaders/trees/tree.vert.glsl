@@ -136,6 +136,9 @@ void main() {
     vLodPixels = uPlantExtent * plantScale * uLodPixels / max(distance(cameraPosition, treeBase + vec3(0.0, 0.5 * uPlantHeight * plantScale, 0.0)), 1e-6);
     // Past the fade start the plant dissolves (tree.frag.glsl), never shrinks (Dana: it read as shrinking, [B229]).
     vDistanceFade = 1.0 - smoothstep((1.0 - uFadeWidth) * uDrawDistance, uDrawDistance, distance(cameraPosition, treeBase));
+    #ifdef USE_INSTANCING_COLOR
+      vDistanceFade *= instanceColor.r; // a dying plant dissolves (treeScatter.ts DYING_SHARE)
+    #endif
     float shown = keep;
     world.xyz = treeBase + (world.xyz - treeBase) * shown;
     offset *= shown;

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatCompactYears, formatTickValue, rulerTicks, type TimelineUnit } from './timeRuler';
 import { useTimelineView } from './timelineView';
 import { trackEnd, type ClockTrack } from './worldClock';
@@ -9,14 +9,18 @@ interface WorldClockDockProps {
   tracks: ClockTrack[];
   year: number;
   onYearChange: (year: number) => void;
+  playing: boolean;
+  onPlayingChange: (playing: boolean) => void;
 }
 
 // Room past the last track's end, so its end can be dragged longer; the lane grows again after each release.
 const SPAN_HEADROOM = 1.25;
+// Play crosses from the playhead to the Trees bar's end in this many seconds. TUNABLE
+const PLAY_SECONDS = 20;
 
 // The World Clock's dock: a ruler, a row per living system under one playhead (Unreal's Sequencer tracks), the
 // navigator, and the shared bottom row. The year is committed on release, as erosion's scrub is.
-export function WorldClockDock({ tracks, year, onYearChange }: WorldClockDockProps) {
+export function WorldClockDock({ tracks, year, onYearChange, playing, onPlayingChange }: WorldClockDockProps) {
   const [unitOverride, setUnitOverride] = useState<TimelineUnit>('auto');
   const [dragYear, setDragYear] = useState<number | null>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
@@ -29,6 +33,46 @@ export function WorldClockDock({ tracks, year, onYearChange }: WorldClockDockPro
   const clampYear = (value: number) => Math.round(Math.min(lastEnd, Math.max(0, value)));
   const { ticks, unit } = useMemo(() => rulerTicks(viewStart, viewYears, unitOverride), [viewStart, viewYears, unitOverride]);
 
+  // Play moves only the Trees track; the biome and erosion hold their year until pause (App.tsx's heldYear).
+  const playTrack = tracks.find((track) => track.id === 'trees');
+  const playEnd = playTrack ? trackEnd(playTrack) : null;
+  const latest = useRef({ year, onYearChange, onPlayingChange });
+  latest.current = { year, onYearChange, onPlayingChange };
+  useEffect(() => {
+    if (!playing || playEnd === null) return;
+    const fromYear = latest.current.year;
+    const yearsPerSecond = Math.max(1, playEnd - fromYear) / PLAY_SECONDS;
+    let current = fromYear;
+    let shown = Math.round(fromYear);
+    let prevTime = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      current = Math.min(playEnd, current + ((now - prevTime) / 1000) * yearsPerSecond);
+      prevTime = now;
+      const rounded = Math.round(current);
+      if (rounded !== shown) {
+        shown = rounded;
+        latest.current.onYearChange(rounded);
+      }
+      if (current >= playEnd) {
+        latest.current.onPlayingChange(false);
+        return;
+      }
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, playEnd]);
+
+  function handlePlayPause() {
+    if (playing) return onPlayingChange(false);
+    if (!playTrack || playEnd === null) return;
+    // From the playhead, or from the Trees bar's start when the playhead is at or past its end.
+    const fromYear = shownYear >= playEnd || shownYear < playTrack.start ? playTrack.start : shownYear;
+    onYearChange(fromYear);
+    onPlayingChange(true);
+  }
+
   function yearAt(clientX: number): number {
     const rect = lanesRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0) return 0;
@@ -38,6 +82,7 @@ export function WorldClockDock({ tracks, year, onYearChange }: WorldClockDockPro
   function handleScrubDown(event: React.MouseEvent) {
     if (event.button !== 0) return;
     event.preventDefault();
+    if (playing) onPlayingChange(false);
     setDragYear(yearAt(event.clientX));
     function onMove(moveEvent: MouseEvent) {
       setDragYear(yearAt(moveEvent.clientX));
@@ -91,12 +136,18 @@ export function WorldClockDock({ tracks, year, onYearChange }: WorldClockDockPro
         readoutYear={shownYear}
         readoutTotal={`/ ${formatCompactYears(lastEnd)} years`}
         status={status}
-        onReadoutCommit={(value) => onYearChange(clampYear(value))}
-        playing={false}
-        transportDisabled
-        transportNote="Play needs stored eras, coming next"
-        onPlayPause={() => {}}
-        onStop={() => onYearChange(0)}
+        onReadoutCommit={(value) => {
+          if (playing) onPlayingChange(false);
+          onYearChange(clampYear(value));
+        }}
+        playing={playing}
+        transportDisabled={!playTrack}
+        transportNote="Play moves the trees: turn on trees or shrubs"
+        onPlayPause={handlePlayPause}
+        onStop={() => {
+          if (playing) onPlayingChange(false);
+          onYearChange(0);
+        }}
         unit={unitOverride}
         onUnitChange={setUnitOverride}
         zoomLevel={view.zoomLevel}

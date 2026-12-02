@@ -1,6 +1,6 @@
 # 🐛 Issues
 
-`Last updated: 2026-11-28`
+`Last updated: 2026-12-01`
 
 *What is broken, what was broken and why, and problems tracked but not scheduled.*
 
@@ -1714,6 +1714,7 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Built: the 100 m refresh redraws without a copy back; strips gained by walking are gathered and copied at most every 1.5 s (`MIRROR_MIN_GAP_MS`); a new or changed ground still copies at once.
 - Each copy stalled for two reasons: three.js's `readRenderTargetPixelsAsync` asks `getParameter` whether float pixels are readable, a synchronous round trip to Chrome's GPU process (78 to 82 ms); now `readTargetAsync` skips it. The final `getBufferSubData` still waits behind the GPU's queue (46 to 78 ms), since any call that needs an answer from Chrome's GPU process waits for its queued work (`getError` alone took 75 to 94 ms). Limiting frames in flight with a fence failed: Chrome reports fences late, and frames dropped to about 4 a second.
 - Dana's profile, 2026-12-01: `getBufferSubData` still the largest item, 1.57 s of 25 s; landing with the map forces an immediate copy.
+- Built 2026-12-01: ordinary copies now wait until the GPU has finished the frame before reading (a fence, polled without blocking); urgent copies still read at once. The real fix is no read-backs while walking, researched first.
 
 ### [B221] Leaf flutter near the camera measured from the coarse height · `minor`
 **🔴 Open** · **Where:** the `near` factor in `shaders/trees/tree.vert.glsl`
@@ -1805,6 +1806,9 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - 2026-12-01, at a forest spot: GPU-bound (our code 2 to 9 ms of a 26 ms frame). The ground's pixel shader held about 9.7 ms; its vertices are nearly free, and the triangle budget barely changes the count (CDLOD keeps about 21 patches per ring). Inside it the grass picture's tiling read the texture 9 times per pixel and cost about 3.7 ms even where its block was switched off by a uniform (register pressure: a large shader slows every pixel). Now Quilez's technique 3, two reads.
 - Shadows while walking were redrawn every frame (the box followed the eye, and any plant's detail switch counted): now baked until the eye walks 30 m or plants are placed near it (`WALK_SHADOW_REBAKE_KM`, `shadowArea`); 4 redraws in 4 s of walking, was 133.
 - Measured after: standing 26 to 20 ms a frame (frames over 40 ms 21 of 114 to 2 of 148), walking 30 to 18 ms (27 of 134 to 3 of 222). Dana: still uneven at times. What's left: the height copies (`[B220]`), then the ground shader's unused features compiled out per patch (shader variants, as engines' keywords and permutations).
+- 2026-12-01, a forest slope on the Main chunk, 44 ms a frame, measured by hiding or flattening one part at a time: the ground's pixel shader about 21 ms (a one-color shader took the frame to 23 ms), its triangles about 9 ms (hidden: 14 ms), grass and trees about 1 ms each, the TEMP logs nothing (4 in 10 s). Drawn at pixel ratio 2 (6 million pixels, 2x MSAA): 1.5 took it to 33 ms. Standing still nothing grows (geometries, textures, objects flat).
+- Ground cells follow the 8 px rule (2 to 16 px, none under 2, so no quad overdraw); levels 8 to 10 (24 cm to 6 cm cells, under grass) hold 1.23 of 3.16 million triangles, a secondary cost. The main cause is the pixel shader's cost per pixel.
+- Built 2026-12-01: empty plant meshes are hidden (1,410 of them, about 10 ms), and the grass and moss shading is baked once per ground patch instead of every pixel, every frame, with moss skipped under grass over 90%. Forest spot: 36.4 to about 30 ms a frame, slowest 5% of frames 56.7 to about 40 ms. Next: a pixel ratio cap at 1.5x (measured 43 to 33 ms, needs `[B249]`), then unused shader features compiled out per patch.
 
 ### [B240] Parts of a near tree flicker · `wrong but workable`
 **🔴 Open, unmeasured** · **Where:** suspects `lodFade.glsl` (two detail levels drawn together during their dissolve), overlapping leaf parts fighting for depth, or the new distance-fade dither
@@ -1844,11 +1848,20 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B248] Walking speed swings between very fast and very slow · `wrong but workable`
 **🟡 Partly fixed 2026-12-01** · **Where:** `handleWheel` in `scene/walkMode.ts`; the 0.1 s step cap in `update`
 - Every wheel event multiplied travel speed by 1.25 whatever its size, between 1 and 2000; a trackpad sends dozens per gesture (measured: 30 small events took it from 2000 to 2.5). Scrolling no longer changes it; the Speed slider and [ ] keys do.
-- Still: a frame over 100 ms caps that frame's step, so walking slows when the frame rate drops (`[B239]`). TEMP `[walk speed]` logs in place.
+- Still: a frame over 100 ms caps that frame's step, so walking slows when the frame rate drops (`[B239]`).
 
 ### [B249] Hiding the side panels costs about 9 ms a frame · `minor`
 **🔴 Open** · **Where:** `setPanelsHidden` in `scene/Gumball.tsx`
 - The view covers 1.78 times the pixels (21.9 to 31.2 ms). A pixel cap (dynamic resolution) fixed the time (22.8 ms) but the color grade kept its old size and drew a quarter-cut image; removed. To redo: set the grade composer's pixel ratio with the renderer's, then test full screen before the demo on a large screen.
+
+### [B250] From afar, the forest doesn't follow the World Clock's year · `wrong but workable`
+**🔴 Open** · **Where:** `densityMap` and `canopyMap` in `vegetation/treeScatter.ts`
+- Past the draw distance the ground's forest color, and the grass thinning in the trees' shade, come from the density map, which knows nothing of the year. At year 0 the chunk still shows a full forest's color from afar. Fix: scale the map by how many plants stand there at the year, without re-placing.
+
+### [B251] Evolution stalls a year jump for about a minute · `blocks work`
+**🔴 Open** · **Where:** `buildNext`, `buildIndividual`, `syncEras` in `vegetation/treeScatter.ts`
+- Each new era builds 8 plants per species, leafy ones 250 to 660 ms each, one a frame, so evolution is switched off (`EVOLUTION_ON`, `[S104]`).
+- Next: time the parts of `buildIndividual` (two shape builds, materials, the picture capture), then choose from the measurement: one plant per age for eras, eras only near the walker, or the shape build in a Web Worker (a background thread).
 
 ## 🏗️ Architecture
 

@@ -73,6 +73,9 @@ export function TrackBar({ track, viewStart, viewYears, disabled = false, onScru
               style={{ width: `${((track.progress.toYear - track.start) * track.progress.share / length) * 100}%` }}
             />
           )}
+          {track.marks?.map((year) => (
+            <span key={year} className="track-bar-mark" style={{ left: `${((year - track.start) / length) * 100}%` }} />
+          ))}
           {track.cachedRanges.map((range, index) => (
             <span
               key={index}

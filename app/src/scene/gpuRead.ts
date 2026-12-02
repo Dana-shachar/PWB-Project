@@ -5,6 +5,9 @@ import * as THREE from 'three';
 // skips the readable-type check, whose getParameter is a synchronous round trip to Chrome's GPU process: 78 to 82 ms per
 // read while walking (measured 2026-11-30). Only for RGBA float targets, which EXT_color_buffer_float makes readable.
 const POLL_MS = 4;
+// How long the last copy-out took: it waits behind the GPU's queued frames, so a long one means the GPU is backed up
+// and callers should copy less often (voxel/groundCapture.ts).
+export const readTiming = { lastMs: 0 };
 
 export function readTargetAsync(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, x: number, y: number, width: number, height: number, buffer: Float32Array): Promise<void> {
   const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -36,10 +39,13 @@ export function readTargetAsync(renderer: THREE.WebGLRenderer, target: THREE.Web
         return;
       }
       gl.deleteSync(sync);
+      const copyStart = performance.now();
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pixels);
       gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, buffer);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
       gl.deleteBuffer(pixels);
+      const copyMs = performance.now() - copyStart;
+      readTiming.lastMs = copyMs;
       resolve();
     };
     setTimeout(poll, POLL_MS);

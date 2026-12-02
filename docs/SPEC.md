@@ -1,6 +1,6 @@
 # 📐 Spec
 
-`Last updated: 2026-11-28`
+`Last updated: 2026-12-01`
 
 *What the system is: its architecture, and the decisions that define it.*
 
@@ -764,6 +764,26 @@ IDs are assigned in date order and never reused, so `ISSUES.md` and `ROADMAP.md`
 
 - Shapes are convex hulls around 20 to 40 random points (three.js ConvexGeometry) in four families, bent by noise, with a flat base sunk 10% into the ground. Colors come from the ground's: a hue range picked on a rock-color bar and a Saturation share. Plain toon facets: grain, mottling and bands were removed (2026-11-14), since on flat faces they read as noise, stains or random patches. Surface texture is to be revisited. Dana.
 
+### [S104] Species evolve era by era · `decided`
+**Decided:** 2026-12-01
+
+- A species' genes mutate once per era, an era being one of its lifespans (300 years for trees, 60 for shrubs), so forms change as fast as the forest turns over. Generations born in an era carry its genes; era marks show on the Trees bar.
+- Each era steps from the last by creep mutation (small steps relative to a gene's own value, the genetic algorithms' creep operator), each gene with Sims's chance m (the Mutation rate) to step.
+- Every era is pulled a quarter of the way back toward the species as Dana designed it, as the Ornstein-Uhlenbeck model pulls a trait toward its optimum (Hansen 1997), inside limits per gene: a lineage wanders around its design as a sibling form, never a stretched or broken one. Step sizes and the pull are inferred, tunable.
+- Built but switched off: each era builds new plants, and that stalls a year jump (`[B251]`).
+
+### [S103] Trees and shrubs live in generations on the World Clock · `decided`
+**Decided:** 2026-12-01
+
+- Trees and shrubs share one Trees track (Start and Years in the Trees section, its end dragged on the dock). Dana reads the bar as the layer's lifetime, from when trees start to when they stop; after its end they hold as they were.
+- Every pace is in years, never a share of the bar, so a long bar holds many generations and, later, evolution. Stretching growth to the bar was rejected: a tree would take thousands of years to grow.
+- Each placed plant is a spot that generations take turns at (Cordonnier 2017's yearly birth, growth and death): born, grown over the first 30% of its life, adult, old over its last 30%, dead, then a short empty gap before the next sprouts. Each generation is its own record (birth, lifespan, look), where evolution adds its genes (Sims 1991).
+- First generations spread from stand hearts toward clearings. Lifespans differ by spot (trees about 300 years, shrubs about 60). The few-large, most-small mix (Lane and Prusinkiewicz 2002) now comes from plants being at different stages.
+- A year change updates every placed plant in place, a few milliseconds, never a placement rerun.
+- Old is a build like young (Dana): more gnarl, more hang and droop, fewer limbs, twigs and leaves, a thicker trunk and base, and 15% shorter. Our own mapping onto EZ-Tree's options, tunable.
+- Young plants are sparse: 8% of the leaves at sprouting, filling in by age squared. Dying is the last 10% of a life: the plant shrinks to 60% and dissolves over that stage's second half, so it never vanishes at once.
+- The bar is set by Starts at year and Ends at year, both world years, shown in the Trees and Shrubs sections alike (one shared bar).
+
 ### [S102] Forests: territories, stands and clusters · `decided`
 **Decided:** 2026-11-30
 
@@ -811,18 +831,19 @@ IDs are assigned in date order and never reused, so `ISSUES.md` and `ROADMAP.md`
 - Detail that only reads up close (each part's base-to-tip color) fades by the tree's size on screen, never drawn for far trees.
 - Shrubs and flowers come from the same species system. Shrubs are species with a shrub family (six growth forms), shown in their own Shrubs section of the same list; a flower will be a stem with a flower-head part (to research before building).
 - Glow gets a selective bloom halo: only leaves and fireflies are drawn into it, at half resolution.
-- Ages (Dana, 2026-11-27): a young plant is a real build with fewer, shorter limbs and fewer, smaller leaves (EZ-Tree's own options), never a shrunken adult. Each species is built at three ages, placed most young, fewer middle-aged, fewest old (Lane and Prusinkiewicz 2002); plants per area count the crowns as placed.
+- Ages (Dana, 2026-11-27): a young plant is a real build with fewer, shorter limbs and fewer, smaller leaves (EZ-Tree's own options), never a shrunken adult. Each species is built young, middle-aged, adult and old; which one a plant shows comes from its life on the World Clock (`[S103]`). Plants per area count the crowns of the first three, weighted most young, fewest adult (Lane and Prusinkiewicz 2002).
 - On the chunk (Dana, 2026-11-18): plants have real sizes, no terrain scale factor; they're placed on fixed 250 m tiles (Horizon Zero Dawn, Ghost of Tsushima), only changed tiles re-placed; a plant turns into a picture (impostor) below 120 px on screen; trees judge warmth within each chunk's own temperature range; weeds are folded into grass. The far tint finishes the detail chain where the trees end (their draw distance), as Ghost of Tsushima's far texture does; it may read as stains, to judge once trees fill in. Reload opens the Main chunk.
 
 ### [S96] The World Clock: one year, a track per living system · `decided`
 **Decided:** 2026-11-16
 
-- One world year, the playhead, and a track per living system, each with a start and a length, as Houdini's simulations offset one global time and Unreal's Sequencer stacks tracks. The biome is the first track; trees, population and events join as tracks.
+- One world year, the playhead, and a track per living system, each with a start and a length, as Houdini's simulations offset one global time and Unreal's Sequencer stacks tracks. The biome is the first track, trees the second (`[S103]`); population and events join as tracks.
 - A track's length is dragged at its end on the dock, as Sequencer and Premiere trim a section. The exact number stays the system's own setting (Biome's Years).
 - Any year shows the state the full run passes through: steps and eras follow the track's length, and the run stops at the playhead. A shorter rerun with its own eras would tell a different history.
 - Live motion (waves, tide, clouds, spin) stays in real seconds, off the clock.
 - Both timelines share one layout: a ruler, the rows, the navigator, then a bottom row with the year, Stop and Play/Pause, Unit and After Effects' time zoom (small mountain, slider, large mountain). Ticks carry their unit in the geology convention for durations (yr, kyr, Myr). A dock opens fitted to its rows and drags taller like the side panels.
-- Planned: stored eras for instant scrubbing and Play (Houdini's nearest stored step), settings changed along the timeline (Cordonnier 2017), and a run popup.
+- Play (2026-12-01) moves the year from the playhead to the Trees bar's end in 20 s. Only trees change while it plays: the biome and erosion hold their year and catch up once on pause, since a biome regrowth takes seconds.
+- Planned: stored eras for scrubbing and playing the biome too (Houdini's nearest stored step), settings changed along the timeline (Cordonnier 2017), and a run popup.
 
 ### [S95] Moss is a color layer, broken up at large scale · `decided`
 **Decided:** 2026-11-15

@@ -29,8 +29,9 @@ const NO_MORPH = { uMorphStart: { value: 0 }, uMorphEnd: { value: 0 } };
 // The color and moss bakes' own fixed size, so a patch's bake growing as it comes into view never re-bakes them. TUNABLE
 const COLOR_SAMPLES = 257;
 const MAX_COLOR_BAKES_PER_FRAME = 6; // patches whose ground color re-bakes per frame. TUNABLE
-// The chunk material's uniforms the ground's color depends on (chunk.frag.glsl up to BAKE_COLOR); a change re-bakes it.
-const COLOR_INPUTS = /^u(BaseColor|ColorByElevation|Ramp|Rock(Colors|Positions|Count|Slope|Softness)|Elevation(Min|Max)|MaxHeight|HeightBase|SeaLevel|ChunkLakeLevels|ChunkHeightMap|ChunkSize|BiomeOn|Life|ShoreReach|Algae|Moss)/;
+// The chunk material's uniforms the baked ground depends on (chunk.frag.glsl up to BAKE_COLOR, grass and moss included);
+// a change re-bakes it. The grass picture's camera origins and fade stay out: the bake is fixed to the ground.
+const COLOR_INPUTS = /^u(BaseColor|ColorByElevation|Ramp|Rock(Colors|Positions|Count|Slope|Softness)|Elevation(Min|Max)|MaxHeight|HeightBase|SeaLevel|ChunkLakeLevels|ChunkHeightMap|ChunkSize|BiomeOn|Life|ShoreReach|Algae|Moss|PlantZones|Grass(Map|TintB?|TipB?|Card|CardMeters|Amount|EdgeFade|SlopeCos)$)/;
 
 interface ChunkPatchEntry {
   patch: TerrainPatch;
@@ -42,7 +43,7 @@ interface ChunkPatchEntry {
   flags: EdgeStitchFlags | undefined;
   stale: boolean; // its terrain changed: it re-bakes through the per-frame budget, keeping its old bake until then
   colorTarget: THREE.WebGLRenderTarget | null; // its ground color, baked from above (chunk.frag.glsl BAKE_COLOR)
-  mossTarget: THREE.WebGLRenderTarget | null; // the moss's slow inputs, baked alongside (BAKE_MOSS); moss is drawn live
+  mossTarget: THREE.WebGLRenderTarget | null; // the same ground with the grass's far color (BAKE_MOSS), blended in by distance
   colorStale: boolean; // its color's inputs changed since that bake
   bakeCount: number;
 }

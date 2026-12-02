@@ -219,6 +219,9 @@ function SpeciesSection({ kind, biome, onBiomeChange, land }: { kind: keyof type
   const layerControls = (
     <>
       <Slider label="Density" value={layer.density} onChange={(density) => setLayer({ density })} min={0} max={1} step={0.01} precision={2} disabled={!layer.enabled} description={`How much of the ground ${layerKey} cover where they thrive. 1 is a closed canopy.`} />
+      {/* One World Clock bar for trees and shrubs together (Dana): the same two values in both sections. */}
+      <Slider label="Starts at year" value={biome.vegetation.treesStart} onChange={(treesStart) => onBiomeChange({ vegetation: { ...biome.vegetation, treesStart } })} min={0} max={biome.years} step={1} precision={0} description="The world year trees and shrubs first sprout, the start of their World Clock bar. Shared by Trees and Shrubs." />
+      <Slider label="Ends at year" value={biome.vegetation.treesStart + biome.vegetation.treesYears} onChange={(endYear) => onBiomeChange({ vegetation: { ...biome.vegetation, treesYears: Math.max(1, endYear - biome.vegetation.treesStart) } })} min={biome.vegetation.treesStart + 1} max={1000000} scale="log" step={1} precision={0} description="The world year trees and shrubs stop changing and hold as they are, the end of their World Clock bar (drag the bar's end on the dock to change it too). Shared by Trees and Shrubs." />
     </>
   );
   const addButton = (

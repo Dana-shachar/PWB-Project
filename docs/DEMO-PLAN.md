@@ -40,7 +40,9 @@
 **6. Growth and evolution over time** 🟡
 - Show: play the World Clock; the life grid grows, forests spread out from their stands, plants grow from young to adult.
 - Built: the World Clock with the life grid and erosion as tracks.
-- To build: trees and shrubs on the clock (`WORLD-CLOCK` plan below). Species mutating over time is described as next, not shown.
+- Built (2026-12-01): trees and shrubs on the clock in generations, born, grown, old and dead (`[S103]`). Species mutating over time is described as next, not shown.
+- Built (2026-12-01): Play moves the trees from the playhead to the Trees bar's end in 20 s; the biome holds its look and regrows once on pause, so its own growth is shown by typing years.
+- ⚠️ The far forest color ignores the year (`[B250]`): record this act near the ground.
 - Proves: the world changes over time, the project's center.
 
 **7. Walking in it** ✅
@@ -68,7 +70,7 @@
 
 1. ⚪ Commit what is built.
 2. ⚪ Walking smoothness: the height-copy stalls and constant plant detail switching (`[B239]`, `[B220]`).
-3. ⚪ Trees and shrubs on the World Clock (act 6).
+3. ✅ Trees and shrubs on the World Clock (act 6). The far forest color still ignores the year (`[B250]`).
 4. ⚪ The gray band after a map landing (`[B214]`), seen in act 7.
 5. ⚪ A fixed route rehearsed: the planet seed, the square to select, the walking spot.
 
@@ -76,4 +78,4 @@
 > ❓ Lava and Ice planets are not built. Recommended: leave them out and mention them as planned.
 
 > [!IMPORTANT]
-> ⚠️ Playing the clock reruns tree placement, about a second per step, so growth plays in steps, not smoothly. Smooth playback needs the stored eras deferred on the roadmap.
+> ⚠️ The biome's life grid still regrows on a clock change (seconds); trees change in place in milliseconds. Smooth playback of both needs the stored eras deferred on the roadmap.

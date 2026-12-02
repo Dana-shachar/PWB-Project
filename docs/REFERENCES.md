@@ -1,6 +1,6 @@
 # 📚 References
 
-`Last updated: 2026-11-28`
+`Last updated: 2026-12-01`
 
 *Every outside source this project relies on, with what it is and what was taken from it. Cited once here, linked from everywhere else.*
 
@@ -208,13 +208,24 @@
 **Ecosystem on a grid, coupled with erosion** · Cordonnier et al. 2017 · `method planned`
 - Plants in aggregate per cell, as ecologists' global vegetation models do, because individual plants as circles get "computationally costly" beyond about 1 km². Trees and shrubs store count, summed heights and summed ages per cell; grass only a density; dead matter turns to humus at 30% a year.
 - Viability per plant type from a hat function per input (temperature with a 6.5 °C/km lapse rate, soil moisture, sun hours with terrain shadow), the lowest one wins (Liebig's law). Yearly: germination in proportion to vigor times free space if unstressed (0.24 saplings/m² for woody plants), growth by vigor, death by self-thinning (coverage above 1), stress and old age; taller layers shade lower ones.
+- Used (2026-12-01): its birth, growth and death per year as the trees' and shrubs' life cycles on the World Clock, worked out per spot from the year instead of stepped (`[S103]`); death by crowding and stress not yet.
 - *Cordonnier, Galin, Gain, Benes, Guérin, Peytavie, Cani, ACM TOG 36(4) 134, 2017; PDF in the course folder. Read 2026-11-10*
 
 **Evolving plant shapes from parameter genomes** · Sims 1991 · `method used`
 - The genotype is the parameter set, the phenotype the plant grown from it: 21 genetic parameters decide how fast each segment grows, when it buds and in which direction, "grown in arbitrarily small increments for smooth simulation of development". Mutation: genes normalized to 0 to 1, each copied with probability m of adding a random ±d (he used m = 0.2, d = 0.4); two parents can be mated.
 - Used: the biome's genes stored 0 to 1 and mutated by his rule, m as the Mutation rate slider, d = 0.4 (`[S87]`).
 - Used: tree species' Vary by the same rule, each gene a share of its own range, at the same Mutation rate (`trees/treeGenes.ts`).
+- Used (2026-12-01): m as each gene's chance to step per era in species evolution (`[S104]`).
 - *[Artificial Evolution for Computer Graphics, SIGGRAPH 1991](https://www.karlsims.com/papers/SimsSiggraph91.pdf). Read 2026-11-10*
+
+**Creep mutation** · genetic algorithms' creep operator · `method used`
+- A mutation that nudges a number by a small step around its current value, instead of replacing it with a random one, so offspring stay close to their parent.
+- Used: each era's gene steps, sized relative to the gene's own value (`[S104]`). Cited from recall, not re-read.
+
+**Traits pulled toward an optimum** · Hansen 1997, the Ornstein-Uhlenbeck model · `method used`
+- Trait evolution as random drift plus a pull back toward an optimum, so a lineage wanders around a stable form instead of drifting away without limit.
+- Used: each era pulled a quarter of the way back toward Dana's design (`[S104]`). Cited from recall, not re-read.
+- *Hansen, Stabilizing selection and the comparative analysis of adaptation, Evolution 51(5), 1997*
 
 **Distance to the nearest seed on the GPU** · jump flooding, Rong and Tan 2006 · `method used`
 - Each cell keeps the nearest seed found so far, checking 8 neighbors at a step that halves each pass, so a 512 grid needs 9 passes.
@@ -371,7 +382,7 @@
 - *[Van Muijden, GPU-Based Procedural Placement in Horizon Zero Dawn](https://www.guerrilla-games.com/read/gpu-based-procedural-placement-in-horizon-zero-dawn). Search summary 2026-11-10*
 
 **Recent ecosystem research, to read** · `to read`
-- Synthetic Silviculture (Makowski et al. 2019, from bare ground after an ice age), Ecoclimates (Pałubicki et al., climate response), Authoring Consistent Landscapes with Flora and Fauna (Ecormier-Nocca et al. 2021, for agents later).
+- Synthetic Silviculture (Makowski et al. 2019, from bare ground after an ice age; how trees age, to check the old stage against), Ecoclimates (Pałubicki et al., climate response), Authoring Consistent Landscapes with Flora and Fauna (Ecormier-Nocca et al. 2021, for agents later).
 - *[Purdue vegetation page](https://www.cs.purdue.edu/homes/bbenes/vegetation) · [Ecoclimates](https://history.siggraph.org/?p=117929) · [Ecormier-Nocca 2021](https://www.cs.purdue.edu/homes/bbenes/papers/Nocca21ToG.pdf)*
 
 **A production moss shader** · Robert Berg (Neon Giant), Unreal · `method planned`

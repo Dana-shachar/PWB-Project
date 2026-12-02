@@ -28,6 +28,8 @@ export interface VegetationSettings {
   grass: GrassSettings;
   treeLine: number; // share of the chunk's own height range where plants start thinning out toward the peaks
   shoreGap: number; // share of the chunk's relief above the water line where plants reach full density
+  treesStart: number; // world year trees and shrubs start on the World Clock
+  treesYears: number; // years their track runs: forests spread over it
 }
 
 export const DEFAULT_VEGETATION_SETTINGS: VegetationSettings = {
@@ -37,6 +39,8 @@ export const DEFAULT_VEGETATION_SETTINGS: VegetationSettings = {
   grass: { enabled: true, density: 1, height: 0.3, edgeFade: 0.08, hueTurn: 0, tipTurn: 25, weedHueTurn: 60, hueSpread: 25, saturation: 1, brightness: 1 }, // TUNABLE
   treeLine: 0.85,
   shoreGap: 0.006,
+  treesStart: 20, // TUNABLE
+  treesYears: 1000, // TUNABLE
 };
 
 // Where plants thin out, relative to each chunk's own heights (Gaea's Height selector with Falloff; Unreal PCG's height
@@ -67,7 +71,7 @@ export function migrateVegetation(saved: Partial<VegetationSettings> | undefined
     const { drawDistance: _dropped, ...rest } = { ...DEFAULT_VEGETATION_SETTINGS[key], ...saved?.[key] } as PlantLayerSettings & { drawDistance?: number };
     return rest;
   };
-  return { trees: layer('trees'), shrubs: layer('shrubs'), grass: { ...DEFAULT_VEGETATION_SETTINGS.grass, ...saved?.grass }, treeLine: saved?.treeLine ?? DEFAULT_VEGETATION_SETTINGS.treeLine, shoreGap: saved?.shoreGap ?? DEFAULT_VEGETATION_SETTINGS.shoreGap };
+  return { trees: layer('trees'), shrubs: layer('shrubs'), grass: { ...DEFAULT_VEGETATION_SETTINGS.grass, ...saved?.grass }, treeLine: saved?.treeLine ?? DEFAULT_VEGETATION_SETTINGS.treeLine, shoreGap: saved?.shoreGap ?? DEFAULT_VEGETATION_SETTINGS.shoreGap, treesStart: saved?.treesStart ?? DEFAULT_VEGETATION_SETTINGS.treesStart, treesYears: saved?.treesYears ?? DEFAULT_VEGETATION_SETTINGS.treesYears };
 }
 
 // Where each layer can live (Cordonnier's hat per input, the worst wins): temperature as a share of the chunk's own

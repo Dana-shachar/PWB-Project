@@ -96,7 +96,7 @@ export const TREE_FAMILIES: Record<TreeFamily, ShapeGenes> = {
 };
 
 export const DEFAULT_TREE_GENES: TreeGenes = { family: 'clumps', seed: 1, ...TREE_FAMILIES.clumps, hueTurn: -30, leafOffset: 40, trunkOffset: 150, trunkTopOffset: 30, tipTurn: 0, hueRange: 0, glow: 0, fireflies: 0, spread: 0.3 };
-const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
+const pick = <T,>(list: readonly T[], random: () => number = Math.random) => list[Math.floor(random() * list.length)];
 
 // The three groups a species' randomizing can keep (each locked by its padlock in the Trees panel).
 export type GeneGroup = 'shape' | 'leaves' | 'color' | 'effects';
@@ -119,7 +119,7 @@ function keepLocked(rolled: TreeGenes, kept: TreeGenes, locks: GeneLocks): TreeG
 
 // Many big leaves read as a blob: leaves times size is capped, the count giving way. Inferred, TUNABLE.
 const MAX_LEAF_MASS = 60;
-function keepLeavesReadable(genes: TreeGenes): TreeGenes {
+export function keepLeavesReadable(genes: TreeGenes): TreeGenes {
   const mass = genes.leafCount * genes.leafSize;
   return mass > MAX_LEAF_MASS ? { ...genes, leafCount: Math.max(1, Math.round(MAX_LEAF_MASS / genes.leafSize)) } : genes;
 }
@@ -149,10 +149,11 @@ export function randomTreeGenes(current: TreeGenes, locks: GeneLocks, harmonyOff
 const VARY_SHARE = 0.4; // Sims's d, the same as the biome's MUTATION_AMOUNT (biome/plantTypes.ts)
 const PART_CHANGE_CHANCE = 0.08;
 // Sims 1991: each gene changes with chance `mutationRate` (the Evolution panel's slider) by up to ±d of its range.
-export function varyTreeGenes(current: TreeGenes, locks: GeneLocks, mutationRate: number): TreeGenes {
+// random: seeded for evolution's eras (vegetation/plantEvolution.ts), so the same year always shows the same forest.
+export function varyTreeGenes(current: TreeGenes, locks: GeneLocks, mutationRate: number, random: () => number = Math.random): TreeGenes {
   const varied = { ...current };
   const nudge = (value: number, min: number, max: number) =>
-    Math.random() < mutationRate ? Math.min(max, Math.max(min, value + (Math.random() * 2 - 1) * VARY_SHARE * (max - min))) : value;
+    random() < mutationRate ? Math.min(max, Math.max(min, value + (random() * 2 - 1) * VARY_SHARE * (max - min))) : value;
   for (const key of Object.keys(SHAPE_GENE_RANGES) as NumericShapeGene[]) {
     const [min, max] = SHAPE_GENE_RANGES[key];
     varied[key] = nudge(current[key] ?? TREE_FAMILIES[current.family][key], min, max); // species saved before a gene existed
@@ -162,9 +163,9 @@ export function varyTreeGenes(current: TreeGenes, locks: GeneLocks, mutationRate
   varied.glow = nudge(current.glow ?? 0, 0, 1);
   varied.fireflies = Math.round(nudge(current.fireflies ?? 0, 0, FIREFLIES_MAX));
   varied.spread = nudge(current.spread ?? DEFAULT_TREE_GENES.spread, 0, 1);
-  if (Math.random() < PART_CHANGE_CHANCE) varied.leafPart = pick(LEAF_PART_OPTIONS).value;
-  if (Math.random() < PART_CHANGE_CHANCE) varied.leafPart2 = pick(LEAF_PART_OPTIONS).value;
-  varied.seed = Math.floor(Math.random() * 1e9);
+  if (random() < PART_CHANGE_CHANCE) varied.leafPart = pick(LEAF_PART_OPTIONS, random).value;
+  if (random() < PART_CHANGE_CHANCE) varied.leafPart2 = pick(LEAF_PART_OPTIONS, random).value;
+  varied.seed = Math.floor(random() * 1e9);
   return keepLeavesReadable(keepLocked(varied, current, locks));
 }
 
@@ -206,11 +207,17 @@ export function growth(genes: AgedGenes): number {
 
 // What a just-sprouted plant keeps of its adult genes; age 0 to 1 blends to the adult. Twigs only from TWIGS_FROM.
 // Our own mapping onto EZ-Tree's options, not from a source. TUNABLE
-const YOUNG_SHARES = { size: 0.2, limbs: 0.3, leaves: 0.25, leafSize: 0.5 };
+const YOUNG_SHARES = { size: 0.2, limbs: 0.3, leaves: 0.08, leafSize: 0.5 }; // leaves grow in late (by age squared): a young plant reads sparse, not a small adult (Dana, 2026-12-01)
 const TWIGS_FROM = 0.5;
 
-// The genes a plant has at this age (a share of full-grown): smaller, fewer limbs and leaves, no twigs when young.
+// What a plant becomes when old (age 2; 1 is adult): limbs curl and hang, parts drop, the trunk thickens, the reverse of
+// young (Dana, 2026-12-01). Our own mapping onto EZ-Tree's options, not from a source. TUNABLE
+const OLD_CHANGES = { gnarliness: 0.5, bend: -0.8, droop: 0.5, limbs: 0.5, twigs: 0.3, leaves: 0.35, trunkRadius: 1.25, baseSwell: 0.4, height: 0.85 };
+
+// The genes a plant has at this age (a share of full-grown): smaller, fewer limbs and leaves, no twigs when young; past 1,
+// toward old.
 export function ageGenes(genes: TreeGenes, age: number): AgedGenes {
+  if (age > 1) return oldGenes(genes, Math.min(age - 1, 1));
   if (age >= 1) return genes;
   const share = (young: number) => THREE.MathUtils.lerp(young, 1, age);
   const size = share(YOUNG_SHARES.size);
@@ -222,8 +229,26 @@ export function ageGenes(genes: TreeGenes, age: number): AgedGenes {
     limbLength: genes.limbLength * size,
     limbs: Math.max(1, Math.round(genes.limbs * share(YOUNG_SHARES.limbs))),
     twigs: age < TWIGS_FROM ? 0 : Math.round(genes.twigs * share(YOUNG_SHARES.limbs)),
-    leafCount: Math.max(1, Math.round(genes.leafCount * share(YOUNG_SHARES.leaves))),
+    leafCount: Math.max(1, Math.round(genes.leafCount * THREE.MathUtils.lerp(YOUNG_SHARES.leaves, 1, age * age))),
     leafSize: genes.leafSize * share(YOUNG_SHARES.leafSize),
+  };
+}
+
+// An adult's genes aged toward old, oldness 0 (adult) to 1 (old).
+function oldGenes(genes: TreeGenes, oldness: number): AgedGenes {
+  const scale = (old: number) => THREE.MathUtils.lerp(1, old, oldness);
+  const clamp = THREE.MathUtils.clamp;
+  return {
+    ...genes,
+    gnarliness: clamp(genes.gnarliness + OLD_CHANGES.gnarliness * oldness, 0, 1),
+    bend: clamp(genes.bend + OLD_CHANGES.bend * oldness, -1, 1),
+    droop: clamp(genes.droop + OLD_CHANGES.droop * oldness, -1, 1),
+    limbs: Math.max(1, Math.round(genes.limbs * scale(OLD_CHANGES.limbs))),
+    twigs: Math.round(genes.twigs * scale(OLD_CHANGES.twigs)),
+    leafCount: Math.max(1, Math.round(genes.leafCount * scale(OLD_CHANGES.leaves))),
+    trunkRadius: genes.trunkRadius * scale(OLD_CHANGES.trunkRadius),
+    height: genes.height * scale(OLD_CHANGES.height),
+    baseSwell: clamp(genes.baseSwell + OLD_CHANGES.baseSwell * oldness, 0, 1.5),
   };
 }
 

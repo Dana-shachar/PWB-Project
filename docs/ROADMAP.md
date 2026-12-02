@@ -8,27 +8,17 @@
 > Current status only. Weekly reports are in `WEEKLY-PUSHES.md`. Architecture and decisions are in `SPEC.md`; bugs are in `ISSUES.md`. Outside sources are in `REFERENCES.md`. Repo layout is in `README.md`.
 
 > [!IMPORTANT]
-> **Start from here (2026-12-01, second):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`, then `docs/DEMO-PLAN.md`. Open every plan with a "Read first:" line.*
+> **Start from here (2026-12-01):** *read `.claude/CLAUDE.md`, then this block, then `docs/CODE-INDEX.md`. Open every plan with a "Read first:" line.*
 >
-> **State.** Committed: black frames fixed (`[B247]`), height copies gathered while panning (`[B220]`), leaf sway at Crysis's speed (`[B246]`, still slow on Dana's machine: frame rate), night keeps saturation (`[B245]`, not seen), side panels hidden by an eye button in walk mode (H), scrolling no longer changes walk speed (`[B248]`), `docs/DEMO-PLAN.md`. TEMP logs still in code, remove when their bugs close: `[flicker]` (`LandChunkCanvas.tsx`, `levelChanges` in `treeScatter.ts`), `[walk speed]` and `[landing]` (`walkMode.ts`).
+> **State.** Everything built is committed: trees and shrubs in generations with old and dying stages (`[S103]`), Play for the trees (`[S96]`), evolution built but off (`[S104]`, `[B251]`), the lag fixes in `[B239]` and `[B220]`, the TEMP logs removed. Dana tested Play: fine for now.
 >
-> **Next: build trees and shrubs on the World Clock (plan approved by Dana, 2026-12-01; act 6 of `DEMO-PLAN.md`).** Read first: `SPEC.md` `[S96]`, the World Clock step above, `clockTracks` and `lifeYear` in `App.tsx`, `ClockTrack` in `clock/worldClock.ts`, `AGES` and `AGE_SHARES` in `vegetation/treeScatter.ts`. One step per test:
-> 1. A Trees track under Biome (`App.tsx`), from two saved settings `treesStart`, `treesYears` (`vegetationSettings.ts`); its start a number in the Trees section for now (dragging a start on the dock later, `clock/TrackBar.tsx`); a `treeYear` passed down like `lifeYear`.
-> 2. A seeded birth time per plant within the track (`generate`), earlier at a stand's heart, later toward clearings (from `standFactor`), so forests spread out from their cores. New: `Plant.born`, `SPREAD_SHARE`.
-> 3. Age from the clock: (tree year minus born) over years to grow; unborn plants not drawn; the age picks the young, middle or adult individual, size easing between. New: `ageAt(plant, year)`.
-> 4. A year change updates visibility and age in place, never a placement rerun; measure first what re-picking about 20,000 plants per step costs.
-> 5. Test in the tab: play the clock, frame time and plants changed per step; growth outward from stands; scrubbing back shrinks it.
-> Not in this step: species mutating over time (described in the demo as next), stored eras for smooth playback.
+> **Waiting on Dana (2026-12-01):** she asked for each demo act scripted to run on its own, so she can record it as if built on screen, including act 0 with Randomize on terrain, water, atmosphere and the rest, and act 1 rebuilding the Flora planet step by step, possibly on a separate page. Claude's plan for it is pending her go; nothing built.
 >
-> **Then, before the demo (`DEMO-PLAN.md`):** walking smoothness (`[B239]`: height copies still stall 116 to 210 ms about every 1.5 s; hundreds of plant detail switches per frame while moving), the landing band (`[B214]`), the panel-hiding cost (`[B249]`, the grade's pixel ratio), a rehearsed route.
+> **Next, in order:** recording the demo (`DEMO-PLAN.md`), then the "After the demo" list in Next in order below.
 >
-> **Open decisions:** two forest sliders (Forest cover, Clearings); Lava and Ice planets left out of the demo (recommended).
+> **Testing.** Claude's own Chrome tab on localhost:5173 (Main chunk, walk mode, map jumps; never on water: the default landing is on a lake). Ask before touching the tab. Type years in the dock's year box. Reload the tab after code changes; keep measuring runs short (the tab crashed twice under heavy ones).
 >
-> **Testing.** Claude's own Chrome tab on localhost:5173 (Main chunk, walk mode, map jumps; never on water). Measure by hiding one part over three alternating rounds; the GPU queue by a timed `gl.getError()`; walking spikes by timing GL calls per frame under a scripted W key. Prove a cause with a log before fixing (Dana: "be sure of the issue before fixing"). Reload the tab after code changes.
->
-> **Open bugs:** `[B239]`, `[B220]`, `[B246]`, `[B248]`, `[B249]`, `[B214]`, `[B245]`, `[B241]`, `[B244]`, `[B242]`, `[B243]`, `[B240]`, `[B228]`, `[B232]`, `[B221]`, `[B222]`, `[B223]`, `[B225]`.
->
-> **Rules learned.** Be sure of the cause before any fix: a log or measurement first, even when the mechanism is clear in code. Explain in plain words what is being checked and why.
+> **Rules learned.** Time on the clock is always in years, never a share of a bar. Measure what share of plants actually changes before judging a growth look. A mutation reads as a sibling form, never a stretched or broken one. Session buildup proved not to be a leak (memory flat); the growing waits are the GPU falling behind.
 ---
 
 ## 🧭 Direction
@@ -50,11 +40,19 @@
 > [!IMPORTANT]
 > **Plan to the final (Dana, 2026-11-14).** This order replaces the list below where they differ.
 > 1. 🟡 **Ground moss look:** ✅ large coverage areas from sun, shade and moisture, broken up by large-scale noise (`[S95]`, Breakup size and amount). ⏸️ Deferred: the layered moss skirt where ground meets rock (CryEngine's layered moss for Ryse: shells pushed out, their border pushed back into the rock; smoothed normals; base band near the camera only). ❌ Moss on rocks as a tint, small clumps. Rocks are plain toon facets; surface texture to revisit.
-> 2. 🟡 **World Clock** (first, then trees, which evolve on it; `[S96]`). ✅ v1 (2026-11-16): one world year, the biome as its first track (length dragged on the dock, synced with Years), life grown to the playhead's year, erosion a track on the clock (2026-11-17, replacing its own timeline), both docks on one layout (Stop and Play/Pause, Unit, After Effects' time zoom, ticks with units). ⏸️ Deferred until after trees (Dana, 2026-11-16): stored eras, one 8-bit snapshot per era of everything shown (algae, moss and trees together, so the format is built once), which turn on Play for the final video and make scrubbing instant; nearest-era snapping first, a crossfade only if playback looks jumpy. Then the "Running a timeline simulation..." popup (needs a modal in the `ui-design` skill). Reruns only when a simulation setting moves.
+> 2. 🟡 **World Clock** (first, then trees, which evolve on it; `[S96]`). ✅ Play for the trees, the biome holding until pause (2026-12-01). ✅ v1 (2026-11-16): one world year, the biome as its first track (length dragged on the dock, synced with Years), life grown to the playhead's year, erosion a track on the clock (2026-11-17, replacing its own timeline), both docks on one layout (Stop and Play/Pause, Unit, After Effects' time zoom, ticks with units). ⏸️ Deferred until after trees (Dana, 2026-11-16): stored eras, one 8-bit snapshot per era of everything shown (algae, moss and trees together, so the format is built once), which turn on Play for the final video and make scrubbing instant; nearest-era snapping first, a crossfade only if playback looks jumpy. Then the "Running a timeline simulation..." popup (needs a modal in the `ui-design` skill). Reruns only when a simulation setting moves.
 > 3. 🟡 **Grass** (`[S100]`, 2026-11-30): ✅ blades near the camera from the density map, weeds, the grass color on the ground. Open: `[B232]`, a reach past 50 m if wanted.
-> 4. 🟡 **Trees** (`[S97]`). ✅ Species from EZ-Tree (MIT) with our 3D leaf parts, gradients and toon shader, the Tree view, three-level randomizing with locks (2026-11-17). ✅ Joints, umbrella pads, Vary at the Mutation rate, the Tip color up close (2026-11-17). Next: the order in the Start block; detail by distance (under 2 pixels not drawn, canopy masses far away); sun shadows. ⏸️ Flowers after trees, in the same species engine (Dana, 2026-11-17).
+> 4. 🟡 **Trees** (`[S97]`). ✅ On the World Clock in generations with old and dying stages (2026-12-01, `[S103]`). 🟡 Evolution built, off until `[B251]` is fixed (`[S104]`). ✅ Species from EZ-Tree (MIT) with our 3D leaf parts, gradients and toon shader, the Tree view, three-level randomizing with locks (2026-11-17). ✅ Joints, umbrella pads, Vary at the Mutation rate, the Tip color up close (2026-11-17). Next: the order in the Start block; detail by distance (under 2 pixels not drawn, canopy masses far away); sun shadows. ⏸️ Flowers after trees, in the same species engine (Dana, 2026-11-17).
 > 5. ⚪ **Variety:** two more planets rerolled from Flora's systems.
 > 6. ⚪ **Only if time:** agents as populations on the grid (they change the planet on their own between eras), a volcanic region (cones and a lava shader) on a planet.
+>
+> **After the demo, in order (2026-12-01):**
+> 1. 🔴 Evolution's build stall (`[B251]`): time the parts of `buildIndividual` first.
+> 2. 🔴 The far forest follows the year (`[B250]`): scale `densityMap` cells by the share of plants standing at the year, timing its rebuild first. Inferred from our own generation rules.
+> 3. ⚪ Drag the Trees bar's start on the dock (`clock/TrackBar.tsx`, an optional `setStart` on `ClockTrack`).
+> 4. 💡 An Era slider in the Tree view beside Age, to compare one species' eras.
+> 5. Lag: the pixel ratio cap at 1.5x with the grade's composer (`[B249]`); the ground pixel shader's unused features compiled out per patch, measured first; no read-backs while walking (`[B220]`); ground triangle levels 8 to 10 (hide test first); a 60 s walking measurement after the tab returns from the background; free unused firefly clouds (measured alone).
+> 6. ⚠️ A dying plant still casts its full shadow until it is gone. ⏸️ The look past the Trees bar's end (Dana: fine for now).
 
 1. ✅ **Water on the chunk** (2026-11-08, `[B158]` to `[B161]`). ❓ Keep the unrequested breaching (`selectiveBreach`)?
 2. ✅ **Stylized shading** (2026-11-08): slope rock (`[B163]`), rule-based palettes, layered haze, settings undo.
@@ -96,6 +94,8 @@
 - ❓ Memory savings (agreed in principle, none has a go): free the JS copy of the map after upload, a half-float map, reuse the worker's arrays, keep only land nodes.
 - ❓ A clearer name for Moisture need: Wetness for moss and a flipped Shore distance for algae (recommended), or Wetness for both.
 - ❓ Evolution sliders per type (Variation and Mutation rate in each type's section, recommended) or shared as now.
+- ❓ A Lifespan gene per species; two forest sliders (Forest cover, Clearings).
+- ❓ Lava and Ice planets left out of the demo (recommended).
 - ❓ Ambient occlusion on the fill light only: computed live or baked with the height map (the performance rules favor baked).
 
 ## ⏸️ Deferred and open bugs
@@ -119,7 +119,6 @@
 - 📌 Chunk depth and chunk resolution are not saved with the planet (lighting now is, `[S88]`).
 - 📌 Tree view: with several species the turntable turns the whole row, so trees hide behind each other at some angles; arrange them in a ring (2026-11-17).
 - 📌 The wider section gap around dividers (`panel-section-divider--spaced`) is on the Biome panel only; offered for the Atmosphere and Erosion panels, Dana hasn't answered (2026-11-16).
-- 📌 A Trees track on the World Clock needs a draggable start, not only an end (trees start from a certain year, Dana 2026-11-16).
 - 📌 Leftovers in code: `chunkDepth` and `changeDepth` in `landChunk.ts`, `uWaterDeepest` in the wall shader, `chunkBaseDepth`'s unused parameter. The Height slider's meters in Chunk view understate what's drawn.
 - 📌 Brighter fill light: Dana liked the colors and wants it brighter (⚠️ the luminance scaling can push shadows toward a very saturated sky color).
 - 📌 Moon look (plan waiting for a go): stronger glow, less halo distance, more inner glow, in `drawMoon`; the Texture slider's hover text still describes the old scale.

@@ -65,14 +65,13 @@ uniform float uGrassEdgeFade; // grass.vert.glsl's uEdgeFade
 uniform vec2 uGrassSlopeCos; // grass.vert.glsl's uSlopeCos: gone at x, full at y
 const float GRASS_TINT = 0.9; // how much the grass color covers the ground where grass fully covers it, far away. TUNABLE
 const float FAR_TIP_SHARE = 0.7; // far away the ground turns toward the blades' lit color, as they're seen from the side (Dana: blend with the blades). TUNABLE
-const float GRASS_UNDER = 1.0; // and under the blades, so no bare ground shows between them (Tsushima, Quick_Grass). TUNABLE
+const float MOSS_UNDER_GRASS = 0.9; // grass cover above which moss is skipped: hidden under the blades (Dana). TUNABLE
 const float CANOPY_TINT = 0.8; // how much the far tint covers the ground where plants fully cover it. TUNABLE
 uniform vec3 uPatchColor;
-// The patch's ground color, baked once per change (ChunkPatchRenderer bakeColor), as runtime virtual textures cache a
-// landscape's layers: RGB the color's square root (moss not yet on it), A algae's shine over SHINE_RANGE.
+// The patch's ground with algae, moss and grass, baked once per change (ChunkPatchRenderer bakeColor), as runtime virtual
+// textures cache a landscape's layers: RGB the square root of the near grass color, A the shine over SHINE_RANGE.
 uniform sampler2D uPatchColorMap;
-// The moss's slow inputs, baked with it: R amount, G suitability, B hue turn, A brightness. Its breakup pattern is
-// finer than a bake texel, so moss itself is drawn live from these (textures far, detail near).
+// The same ground with the grass's far (lit tip) color, RGB square root; the live pass blends the two by distance.
 uniform sampler2D uPatchMossMap;
 const float SHINE_RANGE = 4.0; // above algae's most shine (plantTypes.ts look.shine, up to 2)
 const float MOSS_HUE_RANGE = 360.0; // degrees the moss bake's hue turn spans
@@ -322,13 +321,10 @@ void main() {
     vec2 patchUv = (vWorldPosition.xz / uChunkSize + 0.5 - uPatchUvMin) / (uPatchUvMax - uPatchUvMin);
     vec2 bakedUv = vec2(patchUv.x, 1.0 - patchUv.y); // the bake looks down with -z up
     vec4 baked = texture2D(uPatchColorMap, bakedUv);
-    surfaceColor = baked.rgb * baked.rgb;
+    vec3 bakedTip = texture2D(uPatchMossMap, bakedUv).rgb;
+    float grassFar = smoothstep(uGrassFade.x, uGrassFade.y, distance(uCameraPosition, vWorldPosition));
+    surfaceColor = mix(baked.rgb * baked.rgb, bakedTip * bakedTip, grassFar * FAR_TIP_SHARE);
     shine = baked.a * SHINE_RANGE;
-    vec4 moss = texture2D(uPatchMossMap, bakedUv);
-    mossAmount = moss.r;
-    mossSuitability = moss.g;
-    mossHueTurn = (moss.b - 0.5) * MOSS_HUE_RANGE;
-    mossBrightness = moss.a * 2.0;
   } else if (uColorByElevation > 0.5) {
     float wallFraction = ((vWorldPosition.y / uMaxHeight - uHeightBase) - uElevationMin) / max(0.0001, uElevationMax - uElevationMin);
     surfaceColor = terrainRampColor(wallFraction, uRampColors, uRampPositions, int(uRampCount));
@@ -392,24 +388,10 @@ void main() {
   algaeCover *= uAlgaeShown;
   surfaceColor = mix(surfaceColor, lifeTint(surfaceColor, algaeColor, algaeBrightness), algaeCover * LIFE_MAX_COVER);
   shine = mix(1.0, uAlgaeVelvet.w, algaeCover);
-#ifdef BAKE_COLOR
-#ifdef BAKE_MOSS
-  gl_FragColor = vec4(clamp(mossAmount, 0.0, 1.0), mossSuitability, mossHueTurn / MOSS_HUE_RANGE + 0.5, mossBrightness * 0.5);
-#else
-  gl_FragColor = vec4(sqrt(max(surfaceColor, 0.0)), shine / SHINE_RANGE);
-#endif
-  return;
-#endif
-#endif
-  // Moss over the ground, drawn live in both paths: its breakup is a pattern of meters, finer than the bake.
-  if (uBiomeOn > 0.5 && uMossShown > 0.5 && vIsTopSurface > 0.5) {
-    vec3 mossColor;
-    float mossDetail = lifeBreakup(vWorldPosition.xz * 1000.0, uMossShade.z); // chunk-local meters: large-scale breakup of its areas
-    float mossCover = lifeLayer(mossAmount, dot(rockNormal, up), mossDetail, mossSuitability, uMossHue + vec4(mossHueTurn, 0.0, 0.0, 0.0), uMossShade, uMossMask, mossColor);
-    surfaceColor = mix(surfaceColor, lifeTint(surfaceColor, mossColor, mossBrightness), mossCover * LIFE_MAX_COVER);
-    shine *= mix(1.0, uMossVelvet.w, mossCover);
-  }
-  // The land's wall always runs from the base up to the ground; water sits on top of it (chunkWaterWall.frag.glsl).
+  // Grass cover first, so moss is skipped where blades hide it (Dana); painted in the same order: moss, then grass.
+  float grassCover = 0.0;
+  vec3 grassNear = vec3(0.0);
+  vec3 grassTip = vec3(0.0);
   if (uGrassAmount > 0.0 && vIsTopSurface > 0.5) {
     vec2 grassUv = vWorldPosition.xz / uChunkSize + 0.5;
     // As the blades' edge (grass.vert.glsl GRASS_EDGE_LOW, EDGE_BAND, EDGE_NOISE): the same noise and band, so blades
@@ -418,20 +400,40 @@ void main() {
     grassSuits += 0.12 * clamp(perlinNoise(vWorldPosition.xz * 1000.0 / 6.0, 3.0) * 1.4, -1.0, 1.0);
     // The blades' own rule (grass.vert.glsl): their count times their height share, so the ground shows grass only where
     // blades stand, never where they have thinned to nothing.
-    float grassCover = smoothstep(0.2 - 0.5 * uGrassEdgeFade, 0.2 + 0.5 * uGrassEdgeFade, grassSuits) * smoothstep(0.2 - 0.5 * uGrassEdgeFade, 0.2 + 2.0 * uGrassEdgeFade, grassSuits) * uGrassAmount;
-    float far = smoothstep(uGrassFade.x, uGrassFade.y, distance(uCameraPosition, vWorldPosition));
+    grassCover = smoothstep(0.2 - 0.5 * uGrassEdgeFade, 0.2 + 0.5 * uGrassEdgeFade, grassSuits) * smoothstep(0.2 - 0.5 * uGrassEdgeFade, 0.2 + 2.0 * uGrassEdgeFade, grassSuits) * uGrassAmount;
     float hueMix = clamp(0.5 + 1.2 * perlinNoise(vWorldPosition.xz * 1000.0 / 25.0, 0.0), 0.0, 1.0);
-    // The real grass's picture, tiled without visible repeats; its mipmaps fade it to the grass's true average far away
-    // (blades, weeds and their gradients). The broad hue patches tint it, as they tint the blades.
+    // The real grass's picture, tiled without visible repeats, in chunk meters (fixed to the ground in the bake too);
+    // the broad hue patches tint it, as they tint the blades.
     vec3 hueTint = mix(uGrassTint, uGrassTintB, hueMix) / max(0.5 * (uGrassTint + uGrassTintB), vec3(1e-3));
-    vec3 grassColor = uGrassCard_on() ? mix(grassCardTile(vFromEye.xz * 1000.0 / uGrassCardMeters + uGrassCardOrigin.xy, uGrassCardOrigin.zw) * hueTint, mix(uGrassTip, uGrassTipB, hueMix), far * FAR_TIP_SHARE) : mix(mix(uGrassTint, uGrassTintB, hueMix), mix(uGrassTip, uGrassTipB, hueMix), far * FAR_TIP_SHARE);
+    vec2 meters = vWorldPosition.xz * 1000.0;
+    grassNear = uGrassCard_on() ? grassCardTile(meters / uGrassCardMeters, vec2(0.0)) * hueTint : mix(uGrassTint, uGrassTintB, hueMix);
+    grassTip = mix(uGrassTip, uGrassTipB, hueMix);
     // Tufts and patches a few meters across (darker and lighter, a touch of the second hue), so a far meadow keeps a grassy
     // grain the eye can see, as the blades' centimeter detail averages away (Dana: trees read far, grass should too).
-    vec2 fromEye = vFromEye.xz * 1000.0;
-    float tufts = 0.6 * tuftNoise(fromEye / TUFT_METERS + uGrassTuftOrigin.xy, uGrassTuftOrigin.zw) + 0.4 * tuftNoise(fromEye / PATCH_METERS + uGrassTuftOrigin2.xy, uGrassTuftOrigin2.zw);
-    grassColor *= 1.0 + TUFT_CONTRAST * tufts;
-    surfaceColor = mix(surfaceColor, grassColor, grassCover * mix(GRASS_UNDER, 1.0, far) * GRASS_TINT);
+    float tufts = 0.6 * tuftNoise(meters / TUFT_METERS, vec2(0.0)) + 0.4 * tuftNoise(meters / PATCH_METERS, vec2(0.0));
+    grassNear *= 1.0 + TUFT_CONTRAST * tufts;
+    grassTip *= 1.0 + TUFT_CONTRAST * tufts;
   }
+  if (uBiomeOn > 0.5 && uMossShown > 0.5 && vIsTopSurface > 0.5 && grassCover < MOSS_UNDER_GRASS) {
+    vec3 mossColor;
+    float mossDetail = lifeBreakup(vWorldPosition.xz * 1000.0, uMossShade.z); // chunk-local meters: large-scale breakup of its areas
+    float mossCover = lifeLayer(mossAmount, dot(rockNormal, up), mossDetail, mossSuitability, uMossHue + vec4(mossHueTurn, 0.0, 0.0, 0.0), uMossShade, uMossMask, mossColor);
+    surfaceColor = mix(surfaceColor, lifeTint(surfaceColor, mossColor, mossBrightness), mossCover * LIFE_MAX_COVER);
+    shine *= mix(1.0, uMossVelvet.w, mossCover);
+  }
+  // Near and far grass over the ground; the live pass blends them by distance (one mix, so baking both is exact).
+  vec3 groundNear = mix(surfaceColor, grassNear, grassCover * GRASS_TINT);
+  vec3 groundTip = mix(surfaceColor, grassTip, grassCover * GRASS_TINT);
+#ifdef BAKE_COLOR
+#ifdef BAKE_MOSS
+  gl_FragColor = vec4(sqrt(max(groundTip, 0.0)), 1.0);
+#else
+  gl_FragColor = vec4(sqrt(max(groundNear, 0.0)), shine / SHINE_RANGE);
+#endif
+  return;
+#endif
+  surfaceColor = mix(groundNear, groundTip, smoothstep(uGrassFade.x, uGrassFade.y, distance(uCameraPosition, vWorldPosition)) * FAR_TIP_SHARE);
+#endif
   // Far forests (as engines show them past the trees' draw distance): the ground takes the canopy color where plants grow.
   if (uCanopyFade.y > 0.0 && vIsTopSurface > 0.5) { // the ground only: walls repeat the top edge's uv down
     vec2 canopyUv = vWorldPosition.xz / uChunkSize + 0.5; // chunk uv, as placement and the life grid

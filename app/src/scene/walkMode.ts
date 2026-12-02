@@ -182,7 +182,6 @@ export class WalkMode {
     const shore = this.nearestShore(ground, endX, endZ);
     endX = shore.x;
     endZ = shore.y;
-    this.logLanding(); // TEMP [landing]
     this.transition = {
       startPosition: this.camera.position.clone(),
       startQuaternion: this.camera.quaternion.clone(),
@@ -203,26 +202,12 @@ export class WalkMode {
     this.domElement.addEventListener('wheel', this.handleWheel, { passive: false });
   }
 
-  // TEMP [landing] diagnostics: 3 s after a landing, the drawn ground and water under the eye, in meters.
-  private logLanding(): void {
-    window.setTimeout(() => {
-      const { x, y, z } = this.camera.position;
-      const drawn = this.getGroundHeight(x, z);
-      const water = this.getWaterHeight(x, z);
-      const ground = this.getGround();
-      const coarse = ground ? groundHeightAt(ground, x, z) : null;
-      const meters = (value: number | null) => (value === null ? null : Math.round(value * 1000 * 10) / 10);
-      console.log('[landing] in water:', drawn !== null && water !== null && drawn < water, '| drawn ground', meters(drawn), 'm | water', meters(water), 'm | coarse ground', meters(coarse), 'm | eye', meters(y), 'm');
-    }, 3000);
-  }
-
   // The walk map's click: glides to (x, z), standing on the ground or the nearest shore, facing the same way.
   teleport(x: number, z: number): void {
     const ground = this.getGround();
     if (!this.active || !ground) return;
     const limit = (ground.chunkSize / 2) * EDGE_MARGIN;
     const shore = this.nearestShore(ground, THREE.MathUtils.clamp(x, -limit, limit), THREE.MathUtils.clamp(z, -limit, limit));
-    this.logLanding(); // TEMP [landing]
     const distance = Math.hypot(shore.x - this.camera.position.x, shore.y - this.camera.position.z);
     this.transition = {
       startPosition: this.camera.position.clone(),
@@ -312,7 +297,6 @@ export class WalkMode {
   };
 
   private scaleTravel(factor: number): void {
-    console.log('[walk speed] travel scale changed by', factor, 'from', this.travelScale, new Error().stack?.split('\n')[2]?.trim()); // TEMP
     this.travelScale = THREE.MathUtils.clamp(this.travelScale * factor, MIN_TRAVEL_SCALE, MAX_TRAVEL_SCALE);
   }
 
@@ -357,7 +341,6 @@ export class WalkMode {
 
   // Each frame: move by keys or toward the clicked spot, then ride the ground.
   update(deltaSeconds: number): void {
-    if (deltaSeconds >= 0.1) console.log('[walk speed] slow frame: walking capped to 0.1 s this frame'); // TEMP
     const ground = this.getGround();
     if (!this.active || !ground) return;
     if (this.transition) {

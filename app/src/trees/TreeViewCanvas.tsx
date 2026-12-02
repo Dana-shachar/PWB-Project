@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { SharedViewportRenderer } from '../scene/sharedViewportRenderer';
 import { controls } from '../scene/controls';
-import { applyTreeGenes, type TreeSpecies } from './treeGenes';
+import { ageGenes, applyTreeGenes, type TreeSpecies } from './treeGenes';
 import { TreeBloom } from './treeBloom';
 import { applyTreeLook, rebuildFireflies, showFullDetail, updateTreeLook, updateTreeWind, type TreeLighting } from './treeLook';
 import { AlienTree } from './alienTree';
@@ -23,6 +23,16 @@ const VIEW_LIGHT = { lightDirection: new THREE.Vector3(30, 60, 20), lightIntensi
 
 const TURN_SPEED = 0.6; // OrbitControls' autoRotateSpeed: about one turn every 100 s at 60 fps
 const GAP_SHARE = 0.25; // space between neighboring trees around the ring, as a share of the widest one
+// The Age slider: the ages the chunk builds (vegetation/treeScatter.ts AGES), named; the plants rebuild once a drag settles.
+const AGE_STAGES = [
+  { age: 0, name: 'Sprout' },
+  { age: 0.35, name: 'Young' },
+  { age: 0.65, name: 'Middle' },
+  { age: 1, name: 'Adult' },
+  { age: 2, name: 'Old' },
+];
+const AGE_DEBOUNCE_MS = 150;
+const stageName = (age: number) => AGE_STAGES.reduce((best, stage) => (Math.abs(stage.age - age) < Math.abs(best.age - age) ? stage : best)).name;
 
 function disposeTree(tree: AlienTree) {
   tree.traverse((object) => {
@@ -46,15 +56,21 @@ export function TreeViewCanvas({ viewportRef, sharedRenderer, species, landColor
   const framedRef = useRef(''); // the shown species last framed: editing a gene keeps the camera where it is
   const [turning, setTurning] = useState(true);
   const turnBtnRef = useRef<HTMLButtonElement | null>(null);
+  const ageRowRef = useRef<HTMLDivElement | null>(null);
+  const [age, setAge] = useState(1); // the slider, shown at once
+  const [builtAge, setBuiltAge] = useState(1); // what the plants are built at, once a drag settles
+  useEffect(() => {
+    const timer = setTimeout(() => setBuiltAge(age), AGE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [age]);
 
-  // OrbitControls captures the pointer on the viewport's own pointerdown, so a press must stop at the button natively
+  // OrbitControls captures the pointer on the viewport's own pointerdown, so a press must stop at the controls natively
   // (React's handler runs after the viewport's), or the release lands on the viewport and the click is lost.
   useEffect(() => {
-    const btn = turnBtnRef.current;
-    if (!btn) return;
-    const stop = (event: PointerEvent) => event.stopPropagation();
-    btn.addEventListener('pointerdown', stop);
-    return () => btn.removeEventListener('pointerdown', stop);
+    const stop = (event: Event) => event.stopPropagation();
+    const elements = [turnBtnRef.current, ageRowRef.current].filter((element) => element !== null);
+    elements.forEach((element) => element.addEventListener('pointerdown', stop));
+    return () => elements.forEach((element) => element.removeEventListener('pointerdown', stop));
   }, []);
 
   useEffect(() => {
@@ -131,7 +147,8 @@ export function TreeViewCanvas({ viewportRef, sharedRenderer, species, landColor
     // Only what changed is redone ([B203]): shape genes rebuild the tree, Fireflies only its lights, and the look
     // (hues, Color range, Glow, land color, shade) only updates uniforms.
     for (const each of shown) {
-      const { hueTurn, leafOffset, trunkOffset, trunkTopOffset, tipTurn, hueRange, glow, fireflies, spread: _spread, ...shapeGenes } = each.genes; // Spread places trees on the chunk only
+      const genes = ageGenes(each.genes, builtAge); // at the Age slider's age, as the chunk builds it
+      const { hueTurn, leafOffset, trunkOffset, trunkTopOffset, tipTurn, hueRange, glow, fireflies, spread: _spread, ...shapeGenes } = genes; // Spread places trees on the chunk only
       const shapeKey = JSON.stringify(shapeGenes);
       const fireflyKey = String(fireflies); // their places come from shape genes (seed, leaf size), their number from this
       const lookKey = JSON.stringify([hueTurn, leafOffset, trunkOffset, trunkTopOffset, tipTurn, hueRange, glow, landColor, shade]);
@@ -143,12 +160,12 @@ export function TreeViewCanvas({ viewportRef, sharedRenderer, species, landColor
         scene.add(entry.tree);
       }
       if (entry.shapeKey !== shapeKey) {
-        applyTreeGenes(entry.tree, each.genes);
+        applyTreeGenes(entry.tree, genes);
         entry.tree.generate();
-        applyTreeLook(entry.tree, each.genes, landColor, lighting);
+        applyTreeLook(entry.tree, genes, landColor, lighting);
       } else {
-        if (entry.fireflyKey !== fireflyKey) rebuildFireflies(entry.tree, each.genes, landColor);
-        if (entry.lookKey !== lookKey || entry.fireflyKey !== fireflyKey) updateTreeLook(entry.tree, each.genes, landColor, lighting);
+        if (entry.fireflyKey !== fireflyKey) rebuildFireflies(entry.tree, genes, landColor);
+        if (entry.lookKey !== lookKey || entry.fireflyKey !== fireflyKey) updateTreeLook(entry.tree, genes, landColor, lighting);
       }
       showFullDetail(entry.tree);
       entry.shapeKey = shapeKey;
@@ -185,9 +202,25 @@ export function TreeViewCanvas({ viewportRef, sharedRenderer, species, landColor
     camera.position.copy(sphere.center).addScaledVector(direction, distance);
     camera.far = distance * 4;
     camera.updateProjectionMatrix();
-  }, [species, landColor, shade]);
+  }, [species, landColor, shade, builtAge]);
 
   return (
+    <>
+    <div className="gumball-zoom-row tree-view-age-row" ref={ageRowRef}>
+      <span className="gumball-zoom-label">Age</span>
+      <input
+        type="range"
+        className="gumball-zoom-input"
+        min={0}
+        max={2}
+        step={0.05}
+        value={age}
+        onChange={(event) => setAge(Number(event.target.value))}
+        title="The plants' age: sprout, young, middle, adult, old"
+        aria-label="Age"
+      />
+      <span className="gumball-zoom-label tree-view-age-stage">{stageName(age)}</span>
+    </div>
     <button
       type="button"
       className={'gumball-btn gumball-btn--square tree-view-turn-btn' + (turning ? ' gumball-btn--active' : '')}
@@ -199,5 +232,6 @@ export function TreeViewCanvas({ viewportRef, sharedRenderer, species, landColor
     >
       {turning ? <PauseIcon /> : <PlayIcon />}
     </button>
+    </>
   );
 }

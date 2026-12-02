@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import groundReduceVertex from '../shaders/terrain/groundReduce.vert.glsl?raw';
 import groundReduceFragment from '../shaders/terrain/groundReduce.frag.glsl?raw';
-import { readTargetAsync } from '../scene/gpuRead';
+import { readTargetAsync, readTiming } from '../scene/gpuRead';
 
 // The shown ground, and a way to draw it with its unlit capture materials (voxel/ChunkPatchRenderer.ts).
 export interface CaptureGround {
@@ -34,6 +34,10 @@ const MISSING = -2147483648; // a mirror cell holding no ground yet
 // Each copy back waits behind the GPU's queue in Chrome (46 to 78 ms measured 2026-12-01), so a moving eye's new strips,
 // which lie at the window's far edge, are gathered and copied at most this often. TUNABLE
 const MIRROR_MIN_GAP_MS = 1500;
+// While the GPU is backed up (the last copy-out waited longer than this), copies wait this long instead: each one stalls
+// the frame for as long as the queue is deep ([B220]). Inferred, TUNABLE
+const BUSY_READ_MS = 50;
+const MIRROR_BUSY_GAP_MS = 6000;
 
 type Rect = { minX: number; minY: number; maxX: number; maxY: number }; // world (x, -z)
 
@@ -153,7 +157,8 @@ class GroundMirror {
   flush(renderer: THREE.WebGLRenderer, origin: THREE.Vector2, now = false): void {
     const box = this.pending;
     if (!box || !Number.isFinite(origin.x)) return;
-    if (!now && performance.now() - this.flushedAt < MIRROR_MIN_GAP_MS) return;
+    const gap = readTiming.lastMs > BUSY_READ_MS ? MIRROR_BUSY_GAP_MS : MIRROR_MIN_GAP_MS;
+    if (!now && performance.now() - this.flushedAt < gap) return;
     this.flushedAt = performance.now();
     this.pending = null;
     const width = box.maxX - box.minX;

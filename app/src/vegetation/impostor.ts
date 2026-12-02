@@ -172,6 +172,9 @@ void main() {
   vec3 right = vec3(toEye.z, 0.0, -toEye.x); // the capture camera's own right, so the picture isn't mirrored
   vLodPixels = uPlantExtent * scale * uLodPixels / max(distance(cameraPosition, base + vec3(0.0, 0.5 * uPlantHeight * scale, 0.0)), 1e-6);
   vDistanceFade = 1.0 - smoothstep((1.0 - uFadeWidth) * uDrawDistance, uDrawDistance, distance(cameraPosition, base)); // dissolved, never shrunk ([B229])
+  #ifdef USE_INSTANCING_COLOR
+    vDistanceFade *= instanceColor.r; // a dying plant dissolves (treeScatter.ts DYING_SHARE)
+  #endif
   vec3 world = base + right * position.x * uSize * scale + vec3(0.0, (position.y + 0.5) * uSize + uBottom, 0.0) * scale;
   vAtlasUv = vec2((view + uv.x) / uViews, uv.y);
   vWorldPosition = world;
@@ -249,5 +252,6 @@ export function impostorMesh(impostor: Impostor, shared: Record<string, THREE.IU
   const mesh = new THREE.InstancedMesh(QUAD, material, capacity);
   mesh.count = 0;
   mesh.frustumCulled = false;
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3).fill(1), 3); // R: how much of a dying plant shows
   return mesh;
 }

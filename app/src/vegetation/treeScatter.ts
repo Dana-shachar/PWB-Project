@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { SimplexNoise } from 'three/examples/jsm/math/SimplexNoise.js';
 import { MIN_SCREEN_PIXELS } from '../props/propSettings';
 import { AlienTree } from '../trees/alienTree';
-import { ageGenes, applyTreeGenes, isShrub, treeColors, type TreeGenes, type TreeSpecies } from '../trees/treeGenes';
+import { ageGenes, applyTreeGenes, growth, isShrub, treeColors, type AgedGenes, type TreeGenes, type TreeSpecies } from '../trees/treeGenes';
 import { BLOOM_LAYER } from '../trees/treeBloom';
 import { rebuildFireflies } from '../trees/treeLook';
 import { applyTreeLook, buildLeaves, chunkTreeMaterial, updateTreeLook, updateTreeWind, type TreeLighting } from '../trees/treeLook';
 import { seededRandom } from '../biome/plantTypes';
 import type { RockGround } from '../props/rockScatter';
 import { NEAR_METERS, plantStats, type Skips } from './plantStats';
+import { DYING_SIZE, LIFESPAN_SPREAD, LIFESPAN_YEARS, OLD_AGE, REGROW_GAP_YEARS, SHRUB_LIFESPAN_YEARS, SPREAD_JITTER_YEARS, SPREAD_YEARS, ageOf, chainKey, dyingOf, evolvedGenes, generationAt } from './plantEvolution';
 import { CELL_PIXELS, captureImpostor, impostorColor, impostorMesh, impostorSize, type Impostor } from './impostor';
 import { GRASS_RANGES, SHRUB_RANGES, TREE_RANGES, woodyVigor, zoneShare, type PlantLayerSettings, type VegetationSettings, type WoodyRanges } from './vegetationSettings';
 
@@ -32,11 +33,23 @@ const MAX_PLANTS = 20000; // placed at once, nearest tiles first. TUNABLE
 const GENERATE_MS_PER_FRAME = 3; // placement work per frame, as the ground patches' build budget. TUNABLE
 // Each species is built at these ages (shares of full-grown, trees/treeGenes.ts ageGenes), PER_AGE individuals each,
 // so a wood isn't one tree repeated and young plants have fewer parts. TUNABLE
-const AGES = [0.35, 0.65, 1];
+const AGES = [0.35, 0.65, 1, OLD_AGE];
 const PER_AGE = 2;
+const EVOLUTION_ON = false; // off until era builds stop stalling (2026-12-01)
 const INDIVIDUALS = AGES.length * PER_AGE;
 // How often each age is placed: few old, more middle-aged, most young (Lane and Prusinkiewicz 2002, §4.2). TUNABLE
 const AGE_SHARES = [0.5, 0.33, 0.17];
+// Writes one plant's copy into a mesh slot: its matrix, and in the instance color's R how much of it shows (dying).
+function writeCopy(mesh: THREE.InstancedMesh, slot: number, plant: Plant): void {
+  mesh.setMatrixAt(slot, plant.matrix);
+  mesh.instanceMatrix.addUpdateRange(slot * 16, 16);
+  mesh.instanceMatrix.needsUpdate = true;
+  const colors = mesh.instanceColor;
+  if (!colors) return;
+  colors.array[slot * 3] = plant.fade;
+  colors.addUpdateRange(slot * 3, 3);
+  colors.needsUpdate = true;
+}
 // Detail levels by a triangle budget per plant, as engines budget LODs: the leaves first lose mesh resolution, then
 // parts (the rest grown by sqrt so the canopy's mass holds). Trunk segments around, the pixel height each starts at,
 // and whether it casts a sun shadow (only the close level, as engines limit shadow distance). TUNABLE
@@ -130,6 +143,16 @@ interface Plant {
   index: number; // its copy's slot in that level
   fadeLevel: Level | null; // the coarser level it dissolves into, drawn too while inside the fade band
   fadeIndex: number;
+  // A plant is a spot its generations take turns at (generationAt).
+  seed: number; // the spot's own, so each generation's look is its own
+  firstGeneration: number; // years since the Trees track's start when generation 0 sprouts
+  lifespan: number;
+  period: number; // a life plus the empty gap before the next generation
+  generation: number; // the generation drawn now, -1 for none
+  age: number; // its age drawn now (ageOf), 0 for none
+  fade: number; // how much of it shows, 1 until its dying stage dissolves it (dyingOf)
+  entryKey: string; // the builds it is drawn from: its species ('id') or an evolved era ('id@era')
+  groundY: number;
 }
 
 interface TilePlants {
@@ -246,7 +269,7 @@ export class TreeScatter {
   // The strongest glow among the species, for the chunk's glow halo (trees/treeBloom.ts setStrength).
   get glow(): number {
     let most = 0;
-    for (const entry of this.species.values()) for (const model of entry.models) most = Math.max(most, (model.trees[0].leavesMesh.material as THREE.ShaderMaterial).uniforms.uGlow?.value ?? 0);
+    for (const entry of this.allEntries()) for (const model of entry.models) most = Math.max(most, (model.trees[0].leavesMesh.material as THREE.ShaderMaterial).uniforms.uGlow?.value ?? 0);
     return most;
   }
   private fireflyVersion = -1;
@@ -260,6 +283,18 @@ export class TreeScatter {
   private lastCheck = new THREE.Vector3(Infinity, 0, 0);
   private drawnVersion = -1;
   private drawnCenter = new THREE.Vector3();
+  private treeYear = Infinity; // the Trees track's year (World Clock): plants are drawn at their age then
+  private treesYears = 1;
+  private eras = new Map<string, SpeciesModels>(); // evolved builds by 'id@era' (eraEntry)
+  private wantedEras = new Set<string>(); // the eras plants asked for in the last year sweep
+  private eraChains = new Map<string, string>(); // each species' era chain key (chainKey) its era builds come from
+  private erasChanged = false; // an era build finished or was dropped: plants pick their builds again
+  private speciesList: TreeSpecies[] = [];
+  private mutationRate = 0.2;
+  private growPosition = new THREE.Vector3();
+  private growTurn = new THREE.Quaternion();
+  private growScale = new THREE.Vector3();
+  private upAxis = new THREE.Vector3(0, 1, 0);
   private speciesVersion = 0;
   private lookVersion = 0; // a look-only change (hues, Glow): the maps follow it, placement doesn't
   private syncedList: TreeSpecies[] | null = null;
@@ -270,7 +305,6 @@ export class TreeScatter {
   private layoutFor: { settings: string | null; inputs: number; species: number; heightBase: number; chunkSize: number } = { settings: null, inputs: -1, species: -1, heightBase: 0, chunkSize: 0 };
   private layoutVersion = 0;
   version = 0; // counts changes to the sun-casting copies, so the shadow map redraws only then
-  levelChanges = 0; // TEMP [flicker] diagnostics: plant detail switches so far
   shadowArea = { x: 0, z: 0, radius: Infinity }; // the sun shadow's box (LandChunkCanvas.tsx): only tiles near it re-bake it
   // Detail switches don't re-bake the cached shadow (a baked shadow keeps its plant; a new caster waits for the next bake).
 
@@ -353,6 +387,8 @@ export class TreeScatter {
     wind: number,
     fadeWidth: number, // Distance fade (propSettings.ts)
     drawDistance: number, // km, the outer limit shared by every scattered object (propSettings.ts); size on screen decides inside it
+    treeYear: number, // years since the Trees track's start on the World Clock
+    mutationRate: number, // the Biome's Mutation rate: how much each era's genes change (plantEvolution.ts)
   ): void {
     this.reachKm = drawDistance;
     this.fadeWidth.value = fadeWidth;
@@ -394,7 +430,7 @@ export class TreeScatter {
       this.syncSpecies(renderer, speciesList, landColor);
     }
     this.buildNext(renderer);
-    for (const entry of this.species.values()) for (const model of entry.models) for (const tree of model.trees) updateTreeWind(tree, time, wind);
+    for (const entry of this.allEntries()) for (const model of entry.models) for (const tree of model.trees) updateTreeWind(tree, time, wind);
     for (const material of this.fireflyMaterials.values()) {
       material.uniforms.uTime.value = time;
       material.uniforms.uBrightness.value = FIREFLY_BRIGHTNESS * (0.5 + 0.5 * this.nightGlow); // still seen by day, full at night
@@ -409,14 +445,42 @@ export class TreeScatter {
       this.layoutFor = { settings: layoutSettings, inputs: this.inputsVersion, species: this.speciesVersion, heightBase: ground.heightBase, chunkSize: ground.chunkSize };
       this.layoutVersion++;
     }
-    for (const entry of this.species.values()) {
+    for (const entry of this.allEntries()) {
       for (const model of entry.models) for (const material of model.materials) if (material.uniforms.uDrawDistance) material.uniforms.uDrawDistance.value = drawDistance;
     }
     const layoutKey = this.layoutVersion;
+    // A new year on the World Clock grows every placed plant in place: no placement rerun.
+    this.speciesList = speciesList;
+    this.mutationRate = mutationRate;
+    this.syncEras(landColor);
+    if (treeYear !== this.treeYear || settings.treesYears !== this.treesYears || this.erasChanged) {
+      this.treeYear = treeYear;
+      this.treesYears = settings.treesYears;
+      this.erasChanged = false;
+      this.wantedEras.clear();
+      let grown = 0;
+      for (const tile of this.tiles.values()) {
+        for (const plant of tile.previous ? [...tile.plants, ...tile.previous] : tile.plants) if (this.ageTo(plant)) grown++;
+      }
+      if (grown > 0) {
+        // Many scattered copies changed: one whole upload per mesh instead of a range for each.
+        for (const entry of this.allEntries()) {
+          for (const model of entry.models) for (const level of model.levels) for (const mesh of level.meshes) {
+            for (const attribute of [mesh.instanceMatrix, mesh.instanceColor]) {
+              if (!attribute) continue;
+              attribute.clearUpdateRanges();
+              attribute.needsUpdate = true;
+            }
+          }
+        }
+        this.changedPatches = true;
+        this.version++;
+      }
+    }
     // Placed only as far as the largest built plant still covers MIN_PIXELS (the same size-on-screen rule that draws it),
     // within the shared limit: past that nothing would show, so tiles there are never placed.
     let largestKm = 0;
-    for (const entry of this.species.values()) for (const model of entry.models) largestKm = Math.max(largestKm, (model.extent * (1 + SIZE_SPREAD)) / 1000);
+    for (const entry of this.allEntries()) for (const model of entry.models) largestKm = Math.max(largestKm, (model.extent * (1 + SIZE_SPREAD)) / 1000);
     const reach = Math.min(drawDistance, (largestKm * this.pixelsPerUnit) / MIN_PIXELS);
     this.reachKm = reach;
     // The tiles within reach of the eye, across the ground; a tile leaves a little past it, so edges don't flicker.
@@ -512,7 +576,7 @@ export class TreeScatter {
     for (const [source, material] of this.fireflyMaterials) if (!source.parent) { material.dispose(); this.fireflyMaterials.delete(source); }
     for (const tile of this.tiles.values()) {
       for (const plant of tile.plants) {
-        const model = this.species.get(plant.species)?.models[plant.individual];
+        const model = this.entryOf(plant)?.models[plant.individual];
         // Every drawn plant near the eye, whatever its detail level: full detail alone needs 600 px, so almost none had any.
         // Measured flat: the stored center's height is the coarse map's, up to hundreds of meters off the drawn ground.
         if (!model || !plant.level || Math.hypot(plant.center.x - this.lastCheck.x, plant.center.z - this.lastCheck.z) > FIREFLY_REACH_KM) continue;
@@ -585,22 +649,28 @@ export class TreeScatter {
 
   // A species starts with no models; buildNext adds one individual per frame (each is two EZ-Tree builds, their
   // detail levels and a picture), so ten species no longer freeze the page for 1.5 s at once.
-  private buildSpecies(_renderer: THREE.WebGLRenderer, genes: TreeGenes, landColor: string, shapeKey: string, lookKey: string): SpeciesModels {
+  private buildSpecies(_renderer: THREE.WebGLRenderer | null, genes: TreeGenes, landColor: string, shapeKey: string, lookKey: string): SpeciesModels {
     return { shapeKey, lookKey, fireflyKey: genes.fireflies ?? 0, models: [], shrub: isShrub(genes.family), spread: genes.spread ?? 0.3, crownRadius: 1, canopy: canopyColor(genes, landColor), genes, landColor };
   }
 
   // Builds the next missing individual of the first unfinished species; a finished species joins placement.
   private buildNext(renderer: THREE.WebGLRenderer): void {
-    const entry = [...this.species.values()].find((each) => each.models.length < INDIVIDUALS);
+    // The species first (placement waits on them), then evolved eras.
+    const entry = [...this.allEntries()].find((each) => each.models.length < INDIVIDUALS);
     if (!entry) return;
     entry.models.push(this.buildIndividual(renderer, entry.genes, entry.landColor, entry.models.length, entry.shrub));
     if (entry.models.length < INDIVIDUALS) return;
+    if (![...this.species.values()].includes(entry)) {
+      this.erasChanged = true; // an era is ready: its plants swap to it, never re-placed
+      this.fireflyVersion = -1;
+      return;
+    }
     // The crowns' mean as placed: each age weighted by how often it is placed.
-    entry.crownRadius = entry.models.reduce((sum, model, k) => sum + (model.crownRadius * AGE_SHARES[Math.floor(k / PER_AGE)]) / PER_AGE, 0);
+    entry.crownRadius = entry.models.reduce((sum, model, k) => sum + (model.crownRadius * (AGE_SHARES[Math.floor(k / PER_AGE)] ?? 0)) / PER_AGE, 0);
     this.speciesVersion++;
     // The far tint takes the plants' own color as seen (the impostors' source), read back once without stalling.
     void Promise.all(entry.models.map((model) => impostorColor(renderer, model.trees[0]))).then((colors) => {
-      if (![...this.species.values()].includes(entry)) return; // rebuilt or removed meanwhile
+      if (![...this.allEntries()].includes(entry)) return; // rebuilt or removed meanwhile
       entry.canopy = colors.reduce((sum, color) => sum.add(color), new THREE.Color(0, 0, 0)).multiplyScalar(1 / colors.length);
       this.speciesVersion++;
     });
@@ -650,6 +720,7 @@ export class TreeScatter {
     const levels: Level[] = LODS.map((lod, level) => {
       if (lod.impostor) {
         const mesh = impostorMesh(impostor, this.shared, lodUniforms(level), 64);
+        mesh.visible = false; // drawn only while it holds copies (instanced)
         materials.push(mesh.material as THREE.ShaderMaterial);
         this.group.add(mesh);
         return { meshes: [mesh], members: [] };
@@ -675,6 +746,8 @@ export class TreeScatter {
   private instanced(geometry: THREE.BufferGeometry, material: THREE.ShaderMaterial, casts: boolean, capacity = 64): THREE.InstancedMesh {
     const mesh = new THREE.InstancedMesh(geometry, material, capacity);
     mesh.count = 0;
+    mesh.visible = false; // drawn only while it holds copies: an empty mesh still costs a draw setup (1,410 cost 10 ms, 2026-12-01)
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3).fill(1), 3); // R: how much of a dying plant shows
     mesh.frustumCulled = false; // copies spread over the chunk, past one model's bounds
     mesh.castShadow = casts;
     // Casts into the sun's shadow map with its own vertex shader, so the shadow sways with the wind.
@@ -690,7 +763,11 @@ export class TreeScatter {
       if (level.members.length < mesh.instanceMatrix.count) continue;
       const bigger = new THREE.InstancedMesh(mesh.geometry, mesh.material, mesh.instanceMatrix.count * 2);
       (bigger.instanceMatrix.array as Float32Array).set(mesh.instanceMatrix.array as Float32Array);
+      const fades = new Float32Array(mesh.instanceMatrix.count * 2 * 3).fill(1);
+      if (mesh.instanceColor) fades.set(mesh.instanceColor.array as Float32Array);
+      bigger.instanceColor = new THREE.InstancedBufferAttribute(fades, 3);
       bigger.count = mesh.count;
+      bigger.visible = mesh.visible;
       bigger.frustumCulled = false;
       bigger.castShadow = mesh.castShadow;
       bigger.customDepthMaterial = mesh.customDepthMaterial;
@@ -721,17 +798,14 @@ export class TreeScatter {
         old.members[index] = last;
         if (last.level === old) last.index = index;
         else last.fadeIndex = index;
-        for (const mesh of old.meshes) {
-          mesh.setMatrixAt(index, last.matrix);
-          mesh.instanceMatrix.addUpdateRange(index * 16, 16);
-        }
+        for (const mesh of old.meshes) writeCopy(mesh, index, last);
       }
       for (const mesh of old.meshes) {
         mesh.count = old.members.length;
+        mesh.visible = mesh.count > 0;
         mesh.instanceMatrix.needsUpdate = true;
       }
     }
-    this.levelChanges++; // TEMP [flicker]
     if (slot === 'main') plant.level = level;
     else plant.fadeLevel = level;
     if (!level) return;
@@ -741,10 +815,9 @@ export class TreeScatter {
     else plant.fadeIndex = newIndex;
     level.members.push(plant);
     for (const mesh of level.meshes) {
-      mesh.setMatrixAt(newIndex, plant.matrix);
-      mesh.instanceMatrix.addUpdateRange(newIndex * 16, 16);
+      writeCopy(mesh, newIndex, plant);
       mesh.count = level.members.length;
-      mesh.instanceMatrix.needsUpdate = true;
+      mesh.visible = true;
     }
   }
 
@@ -756,9 +829,9 @@ export class TreeScatter {
   private recheck(eye: THREE.Vector3, ground: RockGround): void {
     for (const tile of this.tiles.values()) {
       for (const plant of tile.plants) {
-        const model = this.species.get(plant.species)?.models[plant.individual];
-        if (!model) {
-          this.setLevel(plant, null);
+        const model = this.entryOf(plant)?.models[plant.individual];
+        if (!model || plant.age <= 0) {
+          this.setLevel(plant, null); // not built yet, or not born yet on the World Clock
           continue;
         }
         // The shader sets each plant on the drawn ground, so its distance is measured there, not at its coarse height.
@@ -943,15 +1016,125 @@ export class TreeScatter {
     if (aboveWater < 0) return null; // under a lake
     this.skipReason = 'zone';
     if (keepRoll >= zoneShare((raw - ground.elevationMin) / relief, aboveWater, settings)) return null;
-    const model = entry.models[individual];
     // Drawn at its build's real size (its age sets that), ± SIZE_SPREAD.
     const sizeShare = 1 + (sizeRoll * 2 - 1) * SIZE_SPREAD;
-    const scaleWorld = sizeShare / 1000; // model units are meters, world units kilometers
-    const height = model.height * scaleWorld;
-    const groundY = groundHeight;
-    const position = new THREE.Vector3((u - 0.5) * ground.chunkSize, groundY - SINK_SHARE * height, (v - 0.5) * ground.chunkSize);
-    const matrix = new THREE.Matrix4().compose(position, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn), new THREE.Vector3(scaleWorld, scaleWorld, scaleWorld));
-    return { species: id, individual, matrix, center: position.clone().setY(position.y + height / 2), height, extent: model.extent * scaleWorld, shrub, level: null, index: -1, fadeLevel: null, fadeIndex: -1 };
+    void sizeShare; // drawn so the stream stays as it was; each generation now rolls its own look (generationAt)
+    // Its life cycle from its own spot (not the shared stream, so placement stays as it was): trees by their stand's depth.
+    const chunkMeters = ground.chunkSize * 1000;
+    const seed = ((Math.floor(u * 1e6) * 73856093) ^ (Math.floor(v * 1e6) * 19349663) ^ 0x68e31da4) >>> 0;
+    const spotRandom = seededRandom(seed);
+    const front = shrub ? spotRandom() : 1 - standFactor(u * chunkMeters, v * chunkMeters);
+    const firstGeneration = Math.max(0, front * SPREAD_YEARS + (spotRandom() - 0.5) * SPREAD_JITTER_YEARS);
+    const lifespan = (shrub ? SHRUB_LIFESPAN_YEARS : LIFESPAN_YEARS) * (1 + (spotRandom() * 2 - 1) * LIFESPAN_SPREAD);
+    const period = lifespan + spotRandom() * REGROW_GAP_YEARS;
+    const plant: Plant = {
+      species: id, individual, matrix: new THREE.Matrix4(), center: new THREE.Vector3((u - 0.5) * ground.chunkSize, groundHeight, (v - 0.5) * ground.chunkSize), height: 0, extent: 0, shrub,
+      level: null, index: -1, fadeLevel: null, fadeIndex: -1, seed, firstGeneration, lifespan, period, generation: -2, age: 0, fade: 1, entryKey: id, groundY: groundHeight,
+    };
+    void turn; void ageIndex;
+    void entry;
+    this.ageTo(plant);
+    return plant;
+  }
+
+  // A species' builds for an era: era 0 is the species itself; a later era's genes are evolved (plantEvolution.ts) and built
+  // on demand, and until they are, the nearest earlier built era stands in.
+  private eraEntry(id: string, era: number): [string, SpeciesModels | undefined] {
+    const base = this.species.get(id);
+    if (!base || base.models.length < INDIVIDUALS) return [id, undefined];
+    if (!EVOLUTION_ON) return [id, base];
+    for (let each = era; each >= 1; each--) {
+      const key = `${id}@${each}`;
+      if (each === era) this.wantedEras.add(key);
+      const entry = this.eras.get(key);
+      if (entry && entry.models.length === INDIVIDUALS) {
+        this.wantedEras.add(key); // kept while it stands in
+        return [key, entry];
+      }
+    }
+    return [id, base];
+  }
+
+  // Starts builds for the eras plants now need and drops the ones none do; a species, lock or Mutation rate change
+  // drops all of that species' eras.
+  private syncEras(landColor: string): void {
+    for (const each of this.speciesList) {
+      const key = chainKey(each, this.mutationRate);
+      if (this.eraChains.get(each.id) === key) continue;
+      this.eraChains.set(each.id, key);
+      for (const [eraKey, entry] of this.eras) if (eraKey.startsWith(`${each.id}@`)) { this.disposeSpecies(entry); this.eras.delete(eraKey); }
+      this.erasChanged = true;
+    }
+    for (const [eraKey, entry] of this.eras) {
+      if (this.wantedEras.has(eraKey)) continue;
+      this.disposeSpecies(entry);
+      this.eras.delete(eraKey);
+      this.erasChanged = true;
+    }
+    for (const eraKey of this.wantedEras) {
+      if (this.eras.has(eraKey)) continue;
+      const [id, era] = [eraKey.slice(0, eraKey.lastIndexOf('@')), Number(eraKey.slice(eraKey.lastIndexOf('@') + 1))];
+      const species = this.speciesList.find((each) => each.id === id);
+      if (!species) continue;
+      const genes = evolvedGenes(species, era, this.mutationRate);
+      const { shapeKey, lookKey } = speciesKeys(genes, landColor);
+      this.eras.set(eraKey, this.buildSpecies(null, genes, landColor, shapeKey, lookKey));
+    }
+  }
+
+  // Every built set of plants: the species themselves and their era builds.
+  private *allEntries(): Generator<SpeciesModels> {
+    yield* this.species.values();
+    yield* this.eras.values();
+  }
+
+  // The builds a plant is drawn from now.
+  private entryOf(plant: Plant): SpeciesModels | undefined {
+    return this.eras.get(plant.entryKey) ?? this.species.get(plant.species);
+  }
+
+  // Sets a spot to its generation and age at the Trees track's year: the nearest built individual at or above that age,
+  // scaled down to its size. Returns whether it changed; one moving to another individual leaves its old levels.
+  private ageTo(plant: Plant): boolean {
+    const generation = generationAt(plant, this.treeYear);
+    const age = generation ? ageOf(generation, this.treeYear) : 0;
+    const dying = generation ? dyingOf(generation, this.treeYear) : 0;
+    const index = generation ? generation.index : -1;
+    // Its era's builds, or the nearest earlier era built so far (swapped when its own is ready).
+    const [entryKey, entry] = generation ? this.eraEntry(plant.species, generation.era) : [plant.species, undefined];
+    if (index === plant.generation && age === plant.age && 1 - dying === plant.fade && entryKey === plant.entryKey) return false;
+    plant.generation = index;
+    plant.age = age;
+    plant.fade = 1 - dying;
+    if (!generation || age <= 0 || !entry) {
+      if (plant.level) this.setLevel(plant, null);
+      plant.entryKey = entryKey;
+      return true;
+    }
+    if (entryKey !== plant.entryKey && plant.level) this.setLevel(plant, null);
+    plant.entryKey = entryKey;
+    // Growing, the build at or above its age (scaled down, never up); aging, the adult until halfway, then the old build.
+    const oldIndex = AGES.length - 1;
+    const ageIndex = age > 1 ? (age >= (1 + OLD_AGE) / 2 ? oldIndex : oldIndex - 1) : Math.max(0, AGES.findIndex((built) => built >= age - 1e-6));
+    const individual = ageIndex * PER_AGE + Math.floor(generation.variantRoll * PER_AGE);
+    if (individual !== plant.individual && plant.level) this.setLevel(plant, null);
+    plant.individual = individual;
+    const model = entry.models[individual];
+    const sizeOf = (share: number) => growth({ age: share } as AgedGenes);
+    // Below the youngest build it shrinks to a sprout; above, sizes ease between the builds' heights (ageGenes).
+    const ageScale = age < AGES[0] ? age / AGES[0] : sizeOf(Math.min(age, 1)) / sizeOf(Math.min(AGES[ageIndex], 1));
+    const sizeShare = 1 + (generation.sizeRoll * 2 - 1) * SIZE_SPREAD;
+    const scaleWorld = (sizeShare * ageScale * THREE.MathUtils.lerp(1, DYING_SIZE, dying)) / 1000; // model units are meters, world units kilometers
+    plant.height = model.height * scaleWorld;
+    plant.extent = model.extent * scaleWorld;
+    const position = this.growPosition.set(plant.center.x, plant.groundY - SINK_SHARE * plant.height, plant.center.z);
+    plant.matrix.compose(position, this.growTurn.setFromAxisAngle(this.upAxis, generation.turn), this.growScale.setScalar(Math.max(scaleWorld, 1e-9)));
+    plant.center.y = position.y + plant.height / 2;
+    for (const [level, slot] of [[plant.level, plant.index], [plant.fadeLevel, plant.fadeIndex]] as const) {
+      if (!level) continue;
+      for (const mesh of level.meshes) writeCopy(mesh, slot, plant);
+    }
+    return true;
   }
 
   // The nearest water's level (raw) at chunk uv, as chunk.vert.glsl's lake cells: the cell's own lake, else a
@@ -974,7 +1157,7 @@ export class TreeScatter {
   get drawnStats(): { plants: number; triangles: number; perLevel: number[] } {
     let triangles = 0;
     const perLevel = LODS.map(() => 0);
-    for (const entry of this.species.values()) {
+    for (const entry of this.allEntries()) {
       for (const model of entry.models) {
         model.levels.forEach(({ meshes }, level) => {
           perLevel[level] += meshes[0].count;
@@ -1053,7 +1236,8 @@ export class TreeScatter {
   dispose(): void {
     this.density?.texture.dispose();
     this.density?.canopy.dispose();
-    for (const entry of this.species.values()) this.disposeSpecies(entry);
+    for (const entry of this.allEntries()) this.disposeSpecies(entry);
     this.species.clear();
+    this.eras.clear();
   }
 }

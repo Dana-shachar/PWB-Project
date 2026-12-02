@@ -113,7 +113,7 @@
 **How they're made and tested**
 - Procedural: EZ-Tree builds the trunk and limbs at runtime from a seed and its settings (the genes); its leaf step is taken over so our parts grow at its leaf spots.
 - ✅ Tuned in a Tree view: the planet's species side by side on a turntable, each shown or hidden by its eye, as the layer list does (as SpeedTree's modeler and EZ-Tree's app tune one tree in isolation).
-- ⚪ Next: placed on the chunk; then trees start at their own track's start on the World Clock and need humus (succession, Cordonnier 2017), and mutate per era.
+- ✅ Placed on the chunk; on their own World Clock track in generations, born, grown, old and dead (2026-12-01, `[S103]`). ⚪ Next: each generation mutates (Sims 1991); needing humus (succession, Cordonnier 2017) is still open.
 
 ---
 

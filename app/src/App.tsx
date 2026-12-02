@@ -26,6 +26,7 @@ import { randomClimate } from './atmosphere/atmosphereSettings';
 import { ErosionPanel } from './ui/panels/ErosionPanel';
 import { erosionTrack, useErosionAtYear } from './erosion/erosionClock';
 import { useWorldClock, type ClockTrack } from './clock/worldClock';
+import { LIFESPAN_YEARS } from './vegetation/plantEvolution';
 import { WorldClockDock } from './clock/WorldClockDock';
 import { TreeViewCanvas } from './trees/TreeViewCanvas';
 import { landMiddleColor } from './biome/plantTypes';
@@ -213,7 +214,8 @@ function App() {
   // like the side panels are w a minimal height enforced").
   const timelineDock = useDockHeightResize(0, 0);
   const worldClock = useWorldClock();
-  const lifeYear = Math.min(worldClock.year ?? planetControls.biome.years, planetControls.biome.years);
+  // While Play runs, the biome holds its year and regrows once on pause.
+  const lifeYear = Math.min(worldClock.heldYear ?? worldClock.year ?? planetControls.biome.years, planetControls.biome.years);
   // Each dock opens fitted to its content (plus the 1px top border) and drags taller like a side panel; never shorter.
   const [dockFitHeight, setDockFitHeight] = useState(0);
   const clockDock = useDockHeightResize(0, 0);
@@ -225,6 +227,7 @@ function App() {
     observer.observe(content);
     return () => observer.disconnect();
   }, [activeStage]);
+  const vegetation = planetControls.biome.vegetation;
   const clockTracks: ClockTrack[] = [
     {
       id: 'biome',
@@ -239,11 +242,29 @@ function App() {
       // A regrowth in progress, filling from the start toward the playhead's year.
       progress: landChunk.lifeProgress ? { toYear: lifeYear, share: landChunk.lifeProgress.share, secondsLeft: landChunk.lifeProgress.secondsLeft, label: 'Growing life' } : null,
     },
+    // Trees and shrubs on one track, from their own start (Trees section).
+    ...(planetControls.biome.enabled && (vegetation.trees.enabled || vegetation.shrubs.enabled)
+      ? [{
+          id: 'trees',
+          label: 'Trees',
+          start: vegetation.treesStart,
+          length: vegetation.treesYears,
+          minLength: 1,
+          maxLength: 1_000_000,
+          setLength: (treesYears: number) => planetControls.updateBiome({ vegetation: { ...vegetation, treesYears } }),
+          cachedRanges: [],
+          stale: false,
+          progress: null,
+          // A mark per tree era: each generation born after one carries newly mutated genes (plantEvolution.ts).
+          marks: Array.from({ length: Math.min(200, Math.floor(vegetation.treesYears / LIFESPAN_YEARS)) }, (_, i) => vegetation.treesStart + (i + 1) * LIFESPAN_YEARS),
+        }]
+      : []),
     ...(erosion.enabled ? [erosionTrack(erosion)] : []),
   ];
   // The playhead's year for the whole clock; unset, it sits at the last track's end.
   const clockYear = worldClock.year ?? Math.max(1, ...clockTracks.map((track) => track.start + track.length));
-  useErosionAtYear(erosion, worldClock.year);
+  const treeYear = Math.min(Math.max(clockYear - vegetation.treesStart, 0), vegetation.treesYears);
+  useErosionAtYear(erosion, worldClock.heldYear ?? worldClock.year);
 
   return (
     <div className="app-shell">
@@ -458,6 +479,7 @@ function App() {
               <LandChunkCanvas
                 biome={planetControls.biome}
                 lifeYear={lifeYear}
+                treeYear={treeYear}
                 propSettings={planetControls.props}
                 onLifeProgress={landChunk.setLifeProgress}
                 debugView={landChunk.debugView}
@@ -599,7 +621,13 @@ function App() {
         style={{ height: Math.max(activeStage === 'clock' ? clockDock.height : timelineDock.height, dockFitHeight) }}
       >
         {activeStage === 'clock' ? (
-          <WorldClockDock tracks={clockTracks} year={clockYear} onYearChange={worldClock.setYear} />
+          <WorldClockDock
+            tracks={clockTracks}
+            year={clockYear}
+            onYearChange={worldClock.setYear}
+            playing={worldClock.playing}
+            onPlayingChange={(playing) => worldClock.setHeldYear(playing ? clockYear : null)}
+          />
         ) : null}
       </div>
       </>

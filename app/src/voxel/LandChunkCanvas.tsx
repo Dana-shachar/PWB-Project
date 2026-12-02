@@ -121,6 +121,7 @@ interface LandChunkCanvasProps {
   rock: RockSettings;
   biome: BiomeSettings;
   lifeYear: number; // the World Clock's year: life is grown up to it
+  treeYear: number; // years trees have grown on their World Clock track
   propSettings: PropSettings; // rocks on the chunk (props/rockScatter.ts)
   onLifeProgress: (progress: LifeProgress | null) => void;
   debugView: DebugView;
@@ -207,6 +208,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     rock,
     biome,
     lifeYear,
+    treeYear,
     propSettings,
     onLifeProgress,
     debugView,
@@ -267,8 +269,8 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
   // Any prop change re-renders this component: a cheap "settings changed" signal for the walk map ([B168]).
   const settingsVersionRef = useRef(0);
   settingsVersionRef.current++;
-  const patchSettingsRef = useRef({ maxErrorPixels, maxHeight, heightBase, chunkSize, bakePatch, advanceChunkBase, chunkBaseTexture, chunkPreview, lakesOn, atmosphere, patch, radiusKm, groundHeights, biome, lifeYear, propSettings, lightFollowsCamera, landColor: landMiddleColor(colorStops) });
-  patchSettingsRef.current = { maxErrorPixels, maxHeight, heightBase, chunkSize, bakePatch, advanceChunkBase, chunkBaseTexture, chunkPreview, lakesOn, atmosphere, patch, radiusKm, groundHeights, biome, lifeYear, propSettings, lightFollowsCamera, landColor: landMiddleColor(colorStops) };
+  const patchSettingsRef = useRef({ maxErrorPixels, maxHeight, heightBase, chunkSize, bakePatch, advanceChunkBase, chunkBaseTexture, chunkPreview, lakesOn, atmosphere, patch, radiusKm, groundHeights, biome, lifeYear, treeYear, propSettings, lightFollowsCamera, landColor: landMiddleColor(colorStops) });
+  patchSettingsRef.current = { maxErrorPixels, maxHeight, heightBase, chunkSize, bakePatch, advanceChunkBase, chunkBaseTexture, chunkPreview, lakesOn, atmosphere, patch, radiusKm, groundHeights, biome, lifeYear, treeYear, propSettings, lightFollowsCamera, landColor: landMiddleColor(colorStops) };
 
   const cameraSizeRef = useRef(chunkSize); // the Size the camera's distance was set for
   const debugViewRef = useRef(debugView);
@@ -763,18 +765,11 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       sunShadow.updateMatrixWorld();
       const key = [halfSize, toSun.x, toSun.y, toSun.z, shadowCenter.x, shadowCenter.y, shadowCenter.z, rockScatter.version, treeScatter.version, sunShadow.castShadow].join();
       if (key !== shadowKey) {
-        // TEMP [flicker] diagnostics: which trigger re-bakes the shadow.
-        const parts = key.split(',');
-        const before = shadowKey.split(',');
-        const names = ['box', 'sunX', 'sunY', 'sunZ', 'centerX', 'centerY', 'centerZ', 'rocks', 'plants', 'casts'];
-        console.log('[flicker] shadow re-bake:', names.filter((_, index) => parts[index] !== before[index]).join(' '));
         shadowKey = key;
         renderer.shadowMap.needsUpdate = true;
       }
     }
     let frameSeconds = 0; // this frame's time, set by onFrame: plants sway on the same clock as the camera
-    let flickerLast: { levels: number; patches: number; copies: number; rocks: number } | null = null; // TEMP [flicker]
-    let flickerFrameAt = performance.now(); // TEMP [flicker]
     function updateRocks(settings: typeof patchSettingsRef.current) {
       const rockRenderer = sharedRendererRef.current.renderer;
       const heightTexture = material.uniforms.uChunkHeightMap.value as THREE.Texture | null;
@@ -814,20 +809,13 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       rockScatter.update(rockRenderer, shownPatches, ground, perspectiveCamera, viewHeight, settings.propSettings);
       // Trees grow from the life grid, so they show only with the Biome on.
       if (settings.biome.enabled) {
-        treeScatter.update(rockRenderer, ground, perspectiveCamera, viewHeight, settings.biome.vegetation, settings.biome.treeSpecies, settings.landColor, lifeGrid, LIFE_GRID_SIZE, frameSeconds, atmosphereRef.current.wind, settings.propSettings.fadeWidth, settings.propSettings.drawDistance);
+        treeScatter.update(rockRenderer, ground, perspectiveCamera, viewHeight, settings.biome.vegetation, settings.biome.treeSpecies, settings.landColor, lifeGrid, LIFE_GRID_SIZE, frameSeconds, atmosphereRef.current.wind, settings.propSettings.fadeWidth, settings.propSettings.drawDistance, settings.treeYear, settings.biome.mutationRate);
       }
       const grass = settings.biome.vegetation.grass;
       const grassMap = settings.biome.enabled && grass.enabled ? treeScatter.densityMap(settings.biome.vegetation) : null;
       grassField.update(rockRenderer, perspectiveCamera, ground, grass, grassMap, settings.landColor, settings.biome.treeSpecies, frameSeconds, atmosphereRef.current.wind);
       grassField.setFadeWidth(settings.propSettings.fadeWidth);
       grassField.applyFarTint(material.uniforms, grassMap, grass, perspectiveCamera); // past the blades, the grass color on the ground
-      // TEMP [flicker] diagnostics: what changed this frame.
-      const flickerNow = { levels: treeScatter.levelChanges, patches: patchRenderer.shownVersion, copies: groundCapture.version, rocks: rockScatter.version };
-      if (flickerLast && (flickerNow.levels !== flickerLast.levels || flickerNow.patches !== flickerLast.patches || flickerNow.copies !== flickerLast.copies || flickerNow.rocks !== flickerLast.rocks)) {
-        console.log('[flicker] frame', Math.round(performance.now() - flickerFrameAt), 'ms:', 'plant level switches', flickerNow.levels - flickerLast.levels, '| ground patches swapped', flickerNow.patches !== flickerLast.patches, '| height copies', flickerNow.copies - flickerLast.copies, '| rock set changed', flickerNow.rocks !== flickerLast.rocks);
-      }
-      flickerLast = flickerNow;
-      flickerFrameAt = performance.now();
     }
     const patchRenderer = new ChunkPatchRenderer(material, groundCaptureFragmentGlsl);
     const groundCapture = new GroundCapture(material.uniforms);
