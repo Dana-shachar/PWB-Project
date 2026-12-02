@@ -35,6 +35,7 @@
 | Change rock on steep ground | `RockSettings` in `planet/planetControls.ts`, `createRockUniforms` and `applyRockUniforms` in `planet/planetPatchMesh.ts`, `landSurfaceColor` in `shaders/terrain/landLayers.glsl`, `uRockSlope` in `planetPatch.frag.glsl` and `chunk.frag.glsl` |
 | Change the color grade | `scene/colorGrade.ts` (`ColorGrade`, `prepareLiftGammaGain`, `SAMPLES`), `shaders/post/colorGrade.frag.glsl`, `scene/sharedViewportRenderer.ts`, `randomColorGrade` in `planet/planetControls.ts` |
 | Change the chunk's toon shading | `toonShadeMask` and `shadeColor` in `shaders/terrain/landLayers.glsl`, `shadeColorFor` and `shadeHueTrackGradient` (the Shadow hue preview) in `scene/fillLight.ts`, the shade block in `chunk.frag.glsl`, `shade*` in `atmosphere/atmosphereSettings.ts`, `uShade*` in `voxel/LandChunkCanvas.tsx` |
+| Change the demo page's acts (`demo.html`) | `DEMO_ACTS` in `demo/demoActs.ts`, `DemoRun` in `demo/demoDirector.ts`, `DemoPage` in `demo/DemoMenu.tsx`, `onDemoReady` in `App.tsx`, `readOnly` in `projectSettings/saveProject.ts` |
 | Change templates or the project list | save results and the toast: `useSaveStatus` in `projectSettings/saveStatus.ts`, `Toast` in `ui/Toast.tsx`; `handleCreateTemplate`, `handleEditTemplate`, `handleNewFromTemplate`, `handleRenameById`, `editingTemplate` in `projectSettings/saveProject.ts`; `template` in `firebase/storage.ts`; Project Settings in `ui/Panel.tsx` |
 | Change the chunk's debug view | `voxel/DebugViewControl.tsx`, `debugView` in `voxel/landChunk.ts`, `uPatchDebug` and `uPatchColor` (`patchDebugColor` in `voxel/ChunkPatchRenderer.ts`, the tint in `chunk.frag.glsl`) |
 | Change the biome (life grid, moss and algae) | `biome/plantTypes.ts` (`BiomeSettings`, `DEFAULT_BIOME_SETTINGS`, `lifeColors`, `LIFE_SATURATION`), `biome/lifeGrid.ts` (`LifeGrid`, `newEra`, `simulate`), `shaders/biome/lifeInputs.frag.glsl`, `lifeStep.frag.glsl`, `lifeSum.frag.glsl`, `lifeShore.frag.glsl`, `lifeLayers.glsl`, the life block in `chunk.frag.glsl`, `updateLife` in `voxel/LandChunkCanvas.tsx`, `ui/panels/BiomePanel.tsx`, the Biome section in `ui/Panel.tsx` |
@@ -485,6 +486,24 @@
 
 **erosion/**, **scene/** (the grid)
 - What it is: the erosion passes and the ground grid.
+
+---
+
+## 🎬 Demo page (`demo/`, `app/demo.html`)
+
+*A second page that runs each recorded act by pressing the app's own controls (`DEMO-PLAN.md`). The main app never loads it; nothing is saved on it.*
+
+**demo/DemoMenu.tsx**, **demo/demoMain.tsx**
+- What it is: the page (the whole app under the act menu), the keys (Space starts, pauses and resumes; 1 to 4 and the top buttons set the speed; Esc stops and returns to the menu, after leaving walk mode), and the pause line.
+- Key names: `DemoPage`, `SPEED_KEYS`, `isWalking`, `changeSpeed`, `choose`.
+
+**demo/demoDirector.ts**
+- What it is: runs an act's steps: opens sections and presses buttons with their hover and pressed looks, slides sliders, types the clock's year; every wait counts only unpaused time at the current speed.
+- Key names: `DemoControls` (the app's handle, from `onDemoReady` in `App.tsx`), `DemoRun` (`wait`, `mark`, `step`, `paused`, `speed`, `onPause`, `onResume`, `press`, `pressTimes`, `switchOn`, `rowSwitchOn`, `slide`, `ease`, `view`, `pressNamed`, `typeYear`, `transport`, `transportNow`, `clockOffers`, `until`), `DemoCancelled`.
+
+**demo/demoActs.ts**
+- What it is: the nine acts, each a setup (its starting state, before Space) and a play; acts 1 to 8 reopen the Flora template fresh.
+- Key names: `DEMO_ACTS`, `DemoAct`, `openFlora`, `openMain`, `DEMO_PLANET`, `DEMO_CHUNK`, `BIOME_LAYERS`, `RESULT_MS`.
 
 ---
 

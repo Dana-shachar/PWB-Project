@@ -21,6 +21,7 @@ import {
 
 interface UseSaveProjectArgs {
   currentUser: User | null;
+  readOnly?: boolean; // the demo page: never writes a project or what's open last
   sceneHandleRef: RefObject<SceneCanvasHandle | null>;
   // Reads/writes into the layer-stack and paint-stroke state owned by
   // map/noiseLayers.ts and map/2Dbrush.ts — this hook orchestrates
@@ -104,6 +105,7 @@ export function useSaveProject({
   erosion,
   landChunk,
   planetControls,
+  readOnly = false,
 }: UseSaveProjectArgs) {
   const hasLoadedRef = useRef(false); // guards against saving the default layer over real saved data before the load below resolves
   // Which saved planet is open. null = a fresh, not-yet-saved planet — see
@@ -160,7 +162,7 @@ export function useSaveProject({
           planetControls.applySettings(project.planetSettings ?? DEFAULT_PLANET_SETTINGS);
           setEditingTemplate(mostRecent.template === true);
         }
-      } else {
+      } else if (!readOnly) {
         const fresh = await createFreshProject(currentUser.uid, 0, layers, setCurrentPlanetId, setCurrentPlanetName);
         setProjects([fresh]);
       }
@@ -171,7 +173,7 @@ export function useSaveProject({
 
   // Remembers what's open, so a reload reopens it (a per-browser convenience).
   useEffect(() => {
-    if (currentPlanetId === null) return;
+    if (currentPlanetId === null || readOnly) return;
     try {
       localStorage.setItem(LAST_OPEN_KEY, JSON.stringify({ id: currentPlanetId }));
     } catch {
@@ -188,7 +190,7 @@ export function useSaveProject({
   // window — see ROADMAP.md, Stage 06, for the fixed-interval alternative
   // considered and rejected.
   useEffect(() => {
-    if (!currentUser || !hasLoadedRef.current || currentPlanetId === null || editingTemplate) return;
+    if (!currentUser || !hasLoadedRef.current || currentPlanetId === null || editingTemplate || readOnly) return;
     const timeoutId = setTimeout(() => {
       void saveStatus.track(
         saveProjectToFirestore(currentUser.uid, currentPlanetId, {
@@ -418,6 +420,8 @@ export function useSaveProject({
     projects,
     handleNewProject,
     handleReset,
+    clearCanvas,
+    openSaved,
     handleSelectProject,
     handleSave,
     handleRenameInline,

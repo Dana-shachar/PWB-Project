@@ -40,6 +40,7 @@ import { useSavedChunks } from './voxel/savedChunks';
 import { TimingReadout } from './scene/TimingReadout';
 import { PlantsReadout } from './vegetation/PlantsReadout';
 import { Toast } from './ui/Toast';
+import type { DemoControls } from './demo/demoDirector';
 
 const INITIAL_LAYER_ID = 'layer-1';
 
@@ -49,7 +50,11 @@ const INITIAL_LAYER_ID = 'layer-1';
 // 2026-09-22, for why (App.tsx had become a five-feature monolith before
 // this split), and README.md's code-organization section for the standing
 // rule this now codifies.
-function App() {
+interface AppProps {
+  onDemoReady?: (controls: DemoControls) => void; // only the demo page (demo.html) passes it; saving is then off
+}
+
+function App({ onDemoReady }: AppProps = {}) {
   const currentUser = useCurrentUser(); // signs in anonymously on load — see firebase/useCurrentUser.ts
   const sceneHandleRef = useRef<SceneCanvasHandle>(null);
   const landChunkHandleRef = useRef<LandChunkCanvasHandle>(null);
@@ -116,6 +121,7 @@ function App() {
     erosion,
     landChunk,
     planetControls,
+    readOnly: onDemoReady !== undefined,
   });
   // One undo timeline for settings and paint strokes (projectSettings/settingsHistory.ts).
   useSettingsHistory({
@@ -265,6 +271,37 @@ function App() {
   const clockYear = worldClock.year ?? Math.max(1, ...clockTracks.map((track) => track.start + track.length));
   const treeYear = Math.min(Math.max(clockYear - vegetation.treesStart, 0), vegetation.treesYears);
   useErosionAtYear(erosion, worldClock.heldYear ?? worldClock.year);
+  // The demo page's handle on the app: refreshed every render so its calls use current state.
+  if (onDemoReady) {
+    onDemoReady({
+      blankPlanet: () => {
+        project.clearCanvas();
+        landChunk.setViewMode('planet');
+        setActiveStage('terrain');
+      },
+      openPlanet: async (name) => {
+        const named = project.projects.filter((summary) => summary.name === name);
+        const found = named.find((summary) => summary.template) ?? named[0];
+        return found ? project.openSaved(found.id) : false;
+      },
+      loadChunk: (name) => {
+        const chunk = savedChunks.list.find((each) => each.name === name);
+        if (chunk) savedChunks.load(chunk.id);
+        return chunk !== undefined;
+      },
+      showChunkOutline: () => sceneHandleRef.current?.setAreaOutline(landChunk.patch),
+      setView: landChunk.setViewMode,
+      setStage: setActiveStage,
+      planet: planetControls,
+      layers: noiseLayers.layers,
+      setLayers: noiseLayers.setLayers,
+      selectLayer: (id) => noiseLayers.setSelectedLayerIds([id]),
+      setErosionEnabled: erosion.setEnabled,
+      lightIntensity: sceneControls.lightIntensity,
+      setLightIntensity: sceneControls.setLightIntensity,
+      treesStart: vegetation.treesStart,
+    });
+  }
 
   return (
     <div className="app-shell">

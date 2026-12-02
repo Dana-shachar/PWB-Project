@@ -12,7 +12,11 @@
 >
 > **State.** Everything built is committed: trees and shrubs in generations with old and dying stages (`[S103]`), Play for the trees (`[S96]`), evolution built but off (`[S104]`, `[B251]`), the lag fixes in `[B239]` and `[B220]`, the TEMP logs removed. Dana tested Play: fine for now.
 >
-> **Waiting on Dana (2026-12-01):** she asked for each demo act scripted to run on its own, so she can record it as if built on screen, including act 0 with Randomize on terrain, water, atmosphere and the rest, and act 1 rebuilding the Flora planet step by step, possibly on a separate page. Claude's plan for it is pending her go; nothing built.
+> **The demo page (`demo.html`, `DEMO-PLAN.md`):** built and committed: an act menu, each act scripted, Space to pause, speed buttons, Esc to the menu, nothing saved. Dana, 2026-12-01: the acts aren't good yet. Plan given, waiting for her picks:
+> 1. Acts 1 and 2: Flora built from a blank planet: each layer added, its noise type and modifiers set and every value sliding from the default to Flora's saved one, then the colors; then climate, erosion, the sea and the atmosphere sliding to Flora's values (new `demo/floraBuild.ts`, `slideTo` in the director).
+> 2. Zooming in on details: eased camera moves on the planet (acts 1 to 3, flying to the Main chunk's square), the chunk (act 4, down to a lake shore) and the Tree view (act 5); the cameras reached through the demo handle in `App.tsx`.
+> 3. Act 6 in walk mode: Dana walks to a forest spot, Space plays the trees with the dock on screen (H hides only the side panels).
+> ❓ Her picks: who chooses the close-up spots (recommended: Claude, tested in its tab); acts 6 and 7 as one walk (recommended) or two; act 0 kept as is (recommended).
 >
 > **Next, in order:** recording the demo (`DEMO-PLAN.md`), then the "After the demo" list in Next in order below.
 >

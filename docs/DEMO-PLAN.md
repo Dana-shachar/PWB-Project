@@ -54,6 +54,18 @@
 
 ---
 
+## ▶️ The demo page
+
+*`localhost:5173/demo.html`: each act scripted to run on its own, pressing the app's own controls, so it can be recorded as if built on screen.*
+
+1. Pick an act from the menu and wait for its setup; frame the camera if needed, start recording, press Space.
+2. Space pauses and resumes (the pause line names the step); 1 to 4 or the buttons at the top set the speed (0.5x to 4x) while it runs.
+3. Esc stops the act and brings the menu back (in walk mode, the first Esc leaves walk mode); the menu also returns when an act ends.
+4. Nothing is saved on the page, so Flora and every project stay as they are.
+
+> [!IMPORTANT]
+> 🟡 Dana, 2026-12-01: the acts as built don't yet show the world being made. Planned, waiting for her picks: Flora built from a blank planet with every value sliding to its saved number, camera moves that zoom in on details, and the World Clock played in walk mode. See the handover in `ROADMAP.md`.
+
 ## 🗂️ Using the templates
 
 *Templates live in Project Settings: Create template, Edit template, New from template.*
@@ -68,7 +80,7 @@
 
 *In order. Bugs and their details live in `ISSUES.md`.*
 
-1. ⚪ Commit what is built.
+1. ✅ Commit what is built.
 2. ⚪ Walking smoothness: the height-copy stalls and constant plant detail switching (`[B239]`, `[B220]`).
 3. ✅ Trees and shrubs on the World Clock (act 6). The far forest color still ignores the year (`[B250]`).
 4. ⚪ The gray band after a map landing (`[B214]`), seen in act 7.

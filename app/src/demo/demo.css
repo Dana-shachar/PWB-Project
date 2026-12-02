@@ -1,0 +1,51 @@
+/* The demo page only (demo.html): the act menu over the app, and the pressed looks of scripted clicks. */
+.demo-menu {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+  width: 320px;
+  padding: var(--panel-padding);
+  background: var(--color-panel-bg);
+  border-radius: var(--panel-radius);
+}
+.demo-menu-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--gap-sm);
+}
+.demo-bar {
+  position: fixed;
+  top: var(--gap-md);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  white-space: nowrap;
+  opacity: 1; /* the note's dimming goes on its text only, so the buttons keep their own states */
+}
+.demo-bar > span {
+  opacity: 0.6;
+}
+.demo-hint {
+  position: fixed;
+  top: 44px; /* under the speed buttons */
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  pointer-events: none;
+}
+/* A scripted click shows the text button's own hover, then pressed, states (design.css .noise-add-layer-btn). */
+.noise-add-layer-btn.demo-hover {
+  background: rgba(242, 242, 247, 0.25);
+}
+.noise-add-layer-btn.demo-press {
+  background: rgba(242, 242, 247, 0.08);
+}
