@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatCompactYears, formatTickValue, rulerTicks, type TimelineUnit } from './timeRuler';
 import { useTimelineView } from './timelineView';
-import { trackEnd, type ClockTrack } from './worldClock';
+import { spanTracks, trackEnd, type ClockTrack } from './worldClock';
 import { TrackBar } from './TrackBar';
-import { TimelineFooter } from './TimelineFooter';
+import { TimelineFooter, TimelineTransport } from './TimelineFooter';
 
 interface WorldClockDockProps {
   tracks: ClockTrack[];
@@ -11,6 +11,8 @@ interface WorldClockDockProps {
   onYearChange: (year: number) => void;
   playing: boolean;
   onPlayingChange: (playing: boolean) => void;
+  expanded: boolean; // the full tracks; minimized shows only the year, Play and the expand button
+  onExpandedChange: (expanded: boolean) => void;
 }
 
 // Room past the last track's end, so its end can be dragged longer; the lane grows again after each release.
@@ -20,12 +22,12 @@ const PLAY_SECONDS = 20;
 
 // The World Clock's dock: a ruler, a row per living system under one playhead (Unreal's Sequencer tracks), the
 // navigator, and the shared bottom row. The year is committed on release, as erosion's scrub is.
-export function WorldClockDock({ tracks, year, onYearChange, playing, onPlayingChange }: WorldClockDockProps) {
+export function WorldClockDock({ tracks, year, onYearChange, playing, onPlayingChange, expanded, onExpandedChange }: WorldClockDockProps) {
   const [unitOverride, setUnitOverride] = useState<TimelineUnit>('auto');
   const [dragYear, setDragYear] = useState<number | null>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
   const view = useTimelineView();
-  const lastEnd = Math.max(1, ...tracks.map(trackEnd));
+  const lastEnd = Math.max(1, ...spanTracks(tracks).map(trackEnd));
   const spanYears = lastEnd * SPAN_HEADROOM;
   const viewStart = view.startFraction * spanYears;
   const viewYears = view.spanFraction * spanYears;
@@ -34,7 +36,8 @@ export function WorldClockDock({ tracks, year, onYearChange, playing, onPlayingC
   const { ticks, unit } = useMemo(() => rulerTicks(viewStart, viewYears, unitOverride), [viewStart, viewYears, unitOverride]);
 
   // Play moves only the Trees track; the biome and erosion hold their year until pause (App.tsx's heldYear).
-  const playTrack = tracks.find((track) => track.id === 'trees');
+  const playTrack = tracks.find((track) => track.id === 'trees' && !track.offNote);
+  const allOff = tracks.every((track) => track.offNote);
   const playEnd = playTrack ? trackEnd(playTrack) : null;
   const latest = useRef({ year, onYearChange, onPlayingChange });
   latest.current = { year, onYearChange, onPlayingChange };
@@ -100,12 +103,56 @@ export function WorldClockDock({ tracks, year, onYearChange, playing, onPlayingC
   const playheadShare = (shownYear - viewStart) / viewYears;
   // The first running track names what is happening and the time left, as the design system's Progress bar does.
   const running = tracks.find((track) => track.progress)?.progress;
-  const status = running ? `${running.label}${running.secondsLeft !== null ? `, about ${running.secondsLeft} s left` : '…'}` : undefined;
+  const status = allOff
+    ? 'Nothing changes over time yet: turn on Biome, Trees or Erosion'
+    : running ? `${running.label}${running.secondsLeft !== null ? `, about ${running.secondsLeft} s left` : '…'}` : undefined;
+
+  // The accordion's chevron with its words: at the minimized row's end, or at the top when open (Dana, 2026-12-11).
+  const expandBtn = (
+    <button type="button" className="panel-text-btn timeline-expand-btn" aria-expanded={expanded} onClick={() => onExpandedChange(!expanded)}>
+      <span className={'ui-accordion-chevron' + (expanded ? '' : ' ui-accordion-chevron--open')}>▾</span>
+      {expanded ? 'Hide timeline' : 'Show timeline'}
+    </button>
+  );
+
+  const footer = (
+    <TimelineFooter
+      minimized={!expanded}
+      hideTransport={expanded}
+      trailing={expanded ? undefined : expandBtn}
+      readoutYear={shownYear}
+      readoutTotal={`/ ${formatCompactYears(lastEnd)} years`}
+      status={status}
+      onReadoutCommit={(value) => {
+        if (playing) onPlayingChange(false);
+        onYearChange(clampYear(value));
+      }}
+      playing={playing}
+      disabled={allOff}
+      transportDisabled={!playTrack}
+      transportNote={allOff ? 'Nothing changes over time yet: turn on Biome, Trees or Erosion' : 'Play moves the trees: turn on trees or shrubs'}
+      onPlayPause={handlePlayPause}
+      onStop={() => {
+        if (playing) onPlayingChange(false);
+        onYearChange(0);
+      }}
+      unit={unitOverride}
+      onUnitChange={setUnitOverride}
+      zoomLevel={view.zoomLevel}
+      onZoomTo={view.zoomTo}
+      onZoomOut={view.zoomOut}
+      onZoomIn={view.zoomIn}
+    />
+  );
 
   return (
-    <div className="world-clock">
-      <div className="timeline-grid" style={{ '--track-count': tracks.length } as React.CSSProperties}>
-        <div className="erosion-timeline-ruler timeline-scrub" style={{ gridRow: 1, gridColumn: 2 }} onMouseDown={handleScrubDown} onWheel={view.handleWheel}>
+    <div className={'world-clock' + (expanded ? '' : ' world-clock--minimized')}>
+      {expanded && <div className="world-clock-header">{expandBtn}</div>}
+      {expanded && (
+      <div className="timeline-grid timeline-grid--transport" style={{ '--track-count': tracks.length } as React.CSSProperties}>
+        {/* Stop and Play in their own column, centered on the track rows (Dana, 2026-12-11). */}
+        <TimelineTransport {...(footer.props as React.ComponentProps<typeof TimelineTransport>)} className="world-clock-transport" style={{ gridRow: `2 / span ${tracks.length}`, gridColumn: 1 }} />
+        <div className="erosion-timeline-ruler timeline-scrub" style={{ gridRow: 1, gridColumn: 3 }} onMouseDown={handleScrubDown} onWheel={view.handleWheel}>
           {ticks.map((tick) => (
             <span key={tick} className="erosion-timeline-tick" style={{ left: `${((tick - viewStart) / viewYears) * 100}%` }}>
               {formatTickValue(tick, unit)}
@@ -113,14 +160,25 @@ export function WorldClockDock({ tracks, year, onYearChange, playing, onPlayingC
           ))}
         </div>
         {tracks.map((track, index) => (
-          <TrackBar key={track.id} row={index + 2} track={track} viewStart={viewStart} viewYears={viewYears} onScrubDown={handleScrubDown} onWheel={view.handleWheel} />
+          <TrackBar
+            key={track.id}
+            row={index + 2}
+            track={track}
+            viewStart={viewStart}
+            viewYears={viewYears}
+            disabled={!!track.offNote}
+            // Play moves only the trees; the others regrow once, when it stops.
+            note={playing && track.id !== 'trees' && !track.offNote ? 'Pause player to update' : undefined}
+            onScrubDown={handleScrubDown}
+            onWheel={view.handleWheel}
+          />
         ))}
         <div ref={lanesRef} className="world-clock-playhead-lane">
           {playheadShare >= 0 && playheadShare <= 1 && (
             <div className="erosion-timeline-playhead world-clock-playhead" style={{ left: `${playheadShare * 100}%` }} onMouseDown={handleScrubDown} />
           )}
         </div>
-        <div ref={view.navigatorRef} className="erosion-timeline-navigator" style={{ gridRow: tracks.length + 2, gridColumn: 2 }} onWheel={view.handleWheel}>
+        <div ref={view.navigatorRef} className="erosion-timeline-navigator ui-tooltip-anchor" style={{ gridRow: tracks.length + 2, gridColumn: 3 }} onWheel={view.handleWheel}>
           <div className="erosion-timeline-navigator-track" />
           <div
             className="erosion-timeline-navigator-handle"
@@ -130,31 +188,12 @@ export function WorldClockDock({ tracks, year, onYearChange, playing, onPlayingC
             <div className="erosion-timeline-navigator-edge" onMouseDown={view.handleNavigatorEdge('start')} />
             <div className="erosion-timeline-navigator-edge erosion-timeline-navigator-edge--end" onMouseDown={view.handleNavigatorEdge('end')} />
           </div>
+          <span className="ui-tooltip">Drag to pan, drag its edges to zoom</span>
         </div>
+        {footer}
       </div>
-      <TimelineFooter
-        readoutYear={shownYear}
-        readoutTotal={`/ ${formatCompactYears(lastEnd)} years`}
-        status={status}
-        onReadoutCommit={(value) => {
-          if (playing) onPlayingChange(false);
-          onYearChange(clampYear(value));
-        }}
-        playing={playing}
-        transportDisabled={!playTrack}
-        transportNote="Play moves the trees: turn on trees or shrubs"
-        onPlayPause={handlePlayPause}
-        onStop={() => {
-          if (playing) onPlayingChange(false);
-          onYearChange(0);
-        }}
-        unit={unitOverride}
-        onUnitChange={setUnitOverride}
-        zoomLevel={view.zoomLevel}
-        onZoomTo={view.zoomTo}
-        onZoomOut={view.zoomOut}
-        onZoomIn={view.zoomIn}
-      />
+      )}
+      {!expanded && footer}
     </div>
   );
 }

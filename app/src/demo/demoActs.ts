@@ -17,7 +17,8 @@ const saved: { seaLevel?: number } = {}; // Flora's own values, read before an a
 // Flora reopened from its saved state, every section closed, in the view given.
 async function openFlora(run: DemoRun, view: ViewMode): Promise<void> {
   run.closeAllSections();
-  run.app.setStage('terrain'); // no dock or panel left over from the last act
+  run.app.setStage('terrain'); // no panel left over from the last act
+  run.app.setTimelineExpanded(false);
   if (!(await run.app.openPlanet(DEMO_PLANET))) throw new Error(`Demo: no planet "${DEMO_PLANET}"`);
   await run.wait(2000);
   run.app.setView(view);
@@ -196,7 +197,7 @@ export const DEMO_ACTS: DemoAct[] = [
     // The Main chunk at the Trees bar's start, then Play: forests sprout, grow, age and regrow over 20 s.
     setup: async (run) => {
       await openMain(run);
-      run.app.setStage('clock');
+      run.app.setTimelineExpanded(true);
       await run.until(() => !!document.querySelector('.world-clock'), 5000);
       await run.typeYear(run.app.treesStart);
     },
@@ -234,7 +235,10 @@ export const DEMO_ACTS: DemoAct[] = [
     number: 8,
     title: 'Back out',
     // Wherever act 7 ended: out of walk mode, back to the whole planet by day, then one new world.
-    setup: (run) => run.app.setStage('terrain'),
+    setup: (run) => {
+      run.app.setStage('terrain');
+      run.app.setTimelineExpanded(false);
+    },
     play: async (run) => {
       await run.wait(1500);
       const walk = document.querySelector('button[aria-label="Walk mode"][aria-pressed="true"], button[aria-label="Walk mode"].gumball-btn--active');

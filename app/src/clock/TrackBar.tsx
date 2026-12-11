@@ -7,6 +7,7 @@ interface TrackBarProps {
   viewStart: number; // the first year the lane shows
   viewYears: number; // how many years the lane shows (the zoom)
   disabled?: boolean;
+  note?: string; // a word on the bar, such as why it isn't moving while Play runs
   onScrubDown: (event: React.MouseEvent) => void; // a press on the lane moves the playhead
   onWheel: (event: React.WheelEvent) => void;
   row: number; // its row in the timeline grid
@@ -14,7 +15,7 @@ interface TrackBarProps {
 
 // One system's row on the World Clock: its name, then a bar from its start to its end. Dragging the end changes its
 // length, as Sequencer and Premiere trim a section; the exact number stays in the system's own section.
-export function TrackBar({ track, viewStart, viewYears, disabled = false, onScrubDown, onWheel, row }: TrackBarProps) {
+export function TrackBar({ track, viewStart, viewYears, disabled = false, note, onScrubDown, onWheel, row }: TrackBarProps) {
   const [dragLength, setDragLength] = useState<number | null>(null);
   const [readout, setReadout] = useState<{ x: number; y: number } | null>(null);
   const length = dragLength ?? track.length;
@@ -58,8 +59,11 @@ export function TrackBar({ track, viewStart, viewYears, disabled = false, onScru
 
   return (
     <div className={'track-bar' + (disabled ? ' track-bar--disabled' : '')}>
-      <span className="track-bar-label" style={{ gridRow: row, gridColumn: 1 }}>{track.label}</span>
-      <div className="track-bar-lane timeline-scrub" style={{ gridRow: row, gridColumn: 2 }} onMouseDown={onScrubDown} onWheel={onWheel}>
+      <span className="track-bar-label ui-tooltip-anchor" style={{ gridRow: row, gridColumn: 2 }}>
+        {track.label}
+        <span className="ui-tooltip">{track.offNote ?? track.about}</span>
+      </span>
+      <div className="track-bar-lane timeline-scrub" style={{ gridRow: row, gridColumn: 3 }} onMouseDown={onScrubDown} onWheel={onWheel}>
         <div
           className={'track-bar-fill' + (track.stale ? ' track-bar-fill--stale' : '') + (dragLength !== null ? ' track-bar-fill--dragging' : '')}
           style={{ left: share(track.start - viewStart), width: share(length) }}
@@ -73,6 +77,7 @@ export function TrackBar({ track, viewStart, viewYears, disabled = false, onScru
               style={{ width: `${((track.progress.toYear - track.start) * track.progress.share / length) * 100}%` }}
             />
           )}
+          {note && <span className="track-bar-note">{note}</span>}
           {track.marks?.map((year) => (
             <span key={year} className="track-bar-mark" style={{ left: `${((year - track.start) / length) * 100}%` }} />
           ))}

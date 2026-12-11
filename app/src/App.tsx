@@ -25,7 +25,7 @@ import { engineRainfall, planetErosionPasses, useErosion, useErosionAutoRun } fr
 import { randomClimate } from './atmosphere/atmosphereSettings';
 import { ErosionPanel } from './ui/panels/ErosionPanel';
 import { erosionTrack, useErosionAtYear } from './erosion/erosionClock';
-import { useWorldClock, type ClockTrack } from './clock/worldClock';
+import { spanTracks, trackEnd, useWorldClock, type ClockTrack } from './clock/worldClock';
 import { LIFESPAN_YEARS } from './vegetation/plantEvolution';
 import { WorldClockDock } from './clock/WorldClockDock';
 import { TreeViewCanvas } from './trees/TreeViewCanvas';
@@ -207,18 +207,8 @@ function App({ onDemoReady }: AppProps = {}) {
     setStageEnabled((previous) => ({ ...previous, [stage]: value }));
   }
 
-  // The global bottom timeline dock (design.css's .app-timeline-dock) — a
-  // full-width strip below the whole left/viewport/right row, not a widget
-  // inside RightPanel, matching the AE/Premiere/C4D convention (Dana,
-  // 2026-10-14). Mounts whenever the currently active stage is time-based,
-  // not hardcoded to Erosion, so a future stage reuses this by flipping
-  // PIPELINE_STAGES' hasTimeline rather than rebuilding the dock.
-  const activeStageHasTimeline = PIPELINE_STAGES.find((stage) => stage.key === activeStage)?.hasTimeline ?? false;
-  // Drag-to-resize for the dock's own height, same pattern as the side
-  // panels' own width resize, with a floor so it can't be dragged down to
-  // unusably small (Dana, 2026-10-14: "the timeline should be stretchable
-  // like the side panels are w a minimal height enforced").
-  const timelineDock = useDockHeightResize(0, 0);
+  // The timeline under every section (design.css's .app-timeline-dock), a full-width strip below the panels as in
+  // After Effects and Houdini's playbar; minimized by default, its height dragged when expanded.
   const worldClock = useWorldClock();
   // While Play runs, the biome holds its year and regrows once on pause.
   const lifeYear = Math.min(worldClock.heldYear ?? worldClock.year ?? planetControls.biome.years, planetControls.biome.years);
@@ -232,7 +222,7 @@ function App({ onDemoReady }: AppProps = {}) {
     const observer = new ResizeObserver(() => setDockFitHeight(content.offsetHeight + 1));
     observer.observe(content);
     return () => observer.disconnect();
-  }, [activeStage]);
+  }, [worldClock.expanded]);
   const vegetation = planetControls.biome.vegetation;
   const clockTracks: ClockTrack[] = [
     {
@@ -247,10 +237,12 @@ function App({ onDemoReady }: AppProps = {}) {
       stale: false,
       // A regrowth in progress, filling from the start toward the playhead's year.
       progress: landChunk.lifeProgress ? { toYear: lifeYear, share: landChunk.lifeProgress.share, secondsLeft: landChunk.lifeProgress.secondsLeft, label: 'Growing life' } : null,
+      about: 'Algae and moss: they spread, compete and evolve over these years',
+      offNote: planetControls.biome.enabled ? undefined : 'Biome is off: turn it on in the left menu',
     },
     // Trees and shrubs on one track, from their own start (Trees section).
-    ...(planetControls.biome.enabled && (vegetation.trees.enabled || vegetation.shrubs.enabled)
-      ? [{
+    // Every time-relevant system has a track; one whose section is off greys out (Dana, 2026-12-10).
+    ...[{
           id: 'trees',
           label: 'Trees',
           start: vegetation.treesStart,
@@ -263,12 +255,13 @@ function App({ onDemoReady }: AppProps = {}) {
           progress: null,
           // A mark per tree era: each generation born after one carries newly mutated genes (plantEvolution.ts).
           marks: Array.from({ length: Math.min(200, Math.floor(vegetation.treesYears / LIFESPAN_YEARS)) }, (_, i) => vegetation.treesStart + (i + 1) * LIFESPAN_YEARS),
-        }]
-      : []),
-    ...(erosion.enabled ? [erosionTrack(erosion)] : []),
+          about: 'Trees and shrubs: they sprout, grow, age, die and are replaced. Each mark starts a new era, where their genes mutate',
+          offNote: !planetControls.biome.enabled ? 'Biome is off: turn it on in the left menu' : !(vegetation.trees.enabled || vegetation.shrubs.enabled) ? 'Trees and shrubs are off: turn them on in Biome' : undefined,
+        }],
+    erosionTrack(erosion),
   ];
   // The playhead's year for the whole clock; unset, it sits at the last track's end.
-  const clockYear = worldClock.year ?? Math.max(1, ...clockTracks.map((track) => track.start + track.length));
+  const clockYear = worldClock.year ?? Math.max(1, ...spanTracks(clockTracks).map(trackEnd));
   const treeYear = Math.min(Math.max(clockYear - vegetation.treesStart, 0), vegetation.treesYears);
   useErosionAtYear(erosion, worldClock.heldYear ?? worldClock.year);
   // The demo page's handle on the app: refreshed every render so its calls use current state.
@@ -291,6 +284,7 @@ function App({ onDemoReady }: AppProps = {}) {
       },
       showChunkOutline: () => sceneHandleRef.current?.setAreaOutline(landChunk.patch),
       setView: landChunk.setViewMode,
+      setTimelineExpanded: worldClock.setExpanded,
       setStage: setActiveStage,
       planet: planetControls,
       layers: noiseLayers.layers,
@@ -649,26 +643,22 @@ function App({ onDemoReady }: AppProps = {}) {
         width={rightPanel.width}
       />
     </div>
-    {activeStageHasTimeline && (
-      <>
-      <div className="app-timeline-dock-handle" onMouseDown={activeStage === 'clock' ? clockDock.startResize : timelineDock.startResize} />
+    {worldClock.expanded && <div className="app-timeline-dock-handle" onMouseDown={clockDock.startResize} />}
       <div
         ref={dockRef}
         className="app-timeline-dock app-timeline-dock--fit"
-        style={{ height: Math.max(activeStage === 'clock' ? clockDock.height : timelineDock.height, dockFitHeight) }}
+        style={{ height: worldClock.expanded ? Math.max(clockDock.height, dockFitHeight) : dockFitHeight }}
       >
-        {activeStage === 'clock' ? (
           <WorldClockDock
             tracks={clockTracks}
             year={clockYear}
             onYearChange={worldClock.setYear}
             playing={worldClock.playing}
             onPlayingChange={(playing) => worldClock.setHeldYear(playing ? clockYear : null)}
+            expanded={worldClock.expanded}
+            onExpandedChange={worldClock.setExpanded}
           />
-        ) : null}
       </div>
-      </>
-    )}
     </div>
   );
 }

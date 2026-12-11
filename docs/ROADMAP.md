@@ -18,7 +18,7 @@
 > 3. Act 6 in walk mode: Dana walks to a forest spot, Space plays the trees with the dock on screen (H hides only the side panels).
 > ❓ Her picks: who chooses the close-up spots (recommended: Claude, tested in its tab); acts 6 and 7 as one walk (recommended) or two; act 0 kept as is (recommended).
 >
-> **Next, in order:** recording the demo (`DEMO-PLAN.md`), then the "After the demo" list in Next in order below.
+> **Next, in order:** the timeline-and-evolution plan in Next in order below (Dana, 2026-12-10).
 >
 > **Testing.** Claude's own Chrome tab on localhost:5173 (Main chunk, walk mode, map jumps; never on water: the default landing is on a lake). Ask before touching the tab. Type years in the dock's year box. Reload the tab after code changes; keep measuring runs short (the tab crashed twice under heavy ones).
 >
@@ -50,13 +50,23 @@
 > 5. ⚪ **Variety:** two more planets rerolled from Flora's systems.
 > 6. ⚪ **Only if time:** agents as populations on the grid (they change the planet on their own between eras), a volcanic region (cones and a lava shader) on a planet.
 >
-> **After the demo, in order (2026-12-01):**
-> 1. 🔴 Evolution's build stall (`[B251]`): time the parts of `buildIndividual` first.
-> 2. 🔴 The far forest follows the year (`[B250]`): scale `densityMap` cells by the share of plants standing at the year, timing its rebuild first. Inferred from our own generation rules.
-> 3. ⚪ Drag the Trees bar's start on the dock (`clock/TrackBar.tsx`, an optional `setStart` on `ClockTrack`).
-> 4. 💡 An Era slider in the Tree view beside Age, to compare one species' eras.
-> 5. Lag: the pixel ratio cap at 1.5x with the grade's composer (`[B249]`); the ground pixel shader's unused features compiled out per patch, measured first; no read-backs while walking (`[B220]`); ground triangle levels 8 to 10 (hide test first); a 60 s walking measurement after the tab returns from the background; free unused firefly clouds (measured alone).
-> 6. ⚠️ A dying plant still casts its full shadow until it is gone. ⏸️ The look past the Trees bar's end (Dana: fine for now).
+> **Next, in order (Dana, 2026-12-10): the timeline for every section, and evolution on it.**
+> *Read first: `SPEC.md` `[S96]`, `[S103]`, `[S104]`, `[S87]`; `REFERENCES.md` Houdini DOP networks, Unreal Sequencer, Blender simulation zone, Cordonnier 2017. Researched 2026-12-10: Houdini, Blender, Unreal, Thrive, Keiwan's Evolution (sources in chat, added to `REFERENCES.md` at commit).*
+> 🧭 Decided: the timeline only changes the time; each system's settings stay in its own section (Evolution in Biome, as Erosion in its own), as Houdini keeps a simulation's settings on its node; every view shows the world at the timeline's year. Built on what exists: `WorldClockDock`, `TrackBar` (`disabled`, `cachedRanges`, `stale`), `TimelineFooter`, `Toast`, `evolvedGenes`, `eraOf`. One step per test.
+> 1. ✅ **The timeline in every section, minimized by default** (2026-12-11, `[S96]`).
+> 2. ✅ **A track per time-relevant system, greyed out when its section is off** (2026-12-11).
+> 3. ✅ **The timeline explains itself** (2026-12-11). The era marks are too thin to hover, so the Trees name's tooltip explains them.
+> 4. ❌ **Ready state on the Biome track:** dropped. The biome stores no years (every change regrows it from bare ground), so a ready band would claim years that aren't kept; its progress band already shows the real state.
+> 5. ⚪ **The Evolution switch covers trees.** `vegetation/treeScatter.ts`: `EVOLUTION_ON` removed; `update()` takes `evolve` (passed from `settings.biome.evolve` in `voxel/LandChunkCanvas.tsx`), kept in a new field `evolving`; `eraEntry` reads it; a change sets `erasChanged` so plants swap in place. The TEMP `[era build]` logs removed. `[B251]`: not reproduced 2026-12-09 (plants build in 2 to 52 ms; a jump across 24 eras took about 4 s; Play across the bar never paused more than 0.14 s).
+> 6. ⚪ **The Tree view follows the timeline's year.** `trees/TreeViewCanvas.tsx`: new props `treeYear`, `evolve`, `mutationRate` (from `App.tsx`); each species shows `evolvedGenes(species, eraOf(treeYear, shrub), mutationRate)` at the Age slider's age, as the chunk builds it; a readout beside Age names the era ("Era 2"). Editing still edits the design; every era evolves from it.
+> 7. ⚪ **A hint toast.** New `clock/timeHint.ts`, `useTimeHint`: changing an Evolution control, Vary, or a tree setting that plays out over time (Starts and Ends at year, Spread, adding a species) shows "This changes over time: open the timeline and press Play", through the existing `Toast`. Once per session per topic (proposed, not sourced).
+> 8. ⚪ **Grass follows the year.** Cordonnier 2017: grass is a density from its vigor, shaded by taller layers in proportion to their density, so grass fills open ground first and thins as the forest grows. Built on `[B250]`: the trees' density and canopy maps (`vegetation/treeScatter.ts`) count only the plants standing at the year, so grass thins only under standing trees. Time the maps' rebuild first.
+> 9. Docs at commit: `SPEC.md` (`[S104]` on), `ISSUES.md` (`[B251]` closed, `[B250]`), `CODE-INDEX.md`.
+>
+> **After that:**
+> 1. ⚪ Drag the Trees bar's start on the dock (`clock/TrackBar.tsx`, an optional `setStart` on `ClockTrack`).
+> 2. Lag: the pixel ratio cap at 1.5x with the grade's composer (`[B249]`); the ground pixel shader's unused features compiled out per patch, measured first; no read-backs while walking (`[B220]`); ground triangle levels 8 to 10 (hide test first); a 60 s walking measurement after the tab returns from the background; free unused firefly clouds (measured alone).
+> 3. ⚠️ A dying plant still casts its full shadow until it is gone. ⏸️ The look past the Trees bar's end (Dana: fine for now).
 
 1. ✅ **Water on the chunk** (2026-11-08, `[B158]` to `[B161]`). ❓ Keep the unrequested breaching (`selectiveBreach`)?
 2. ✅ **Stylized shading** (2026-11-08): slope rock (`[B163]`), rule-based palettes, layered haze, settings undo.
@@ -689,6 +699,7 @@ Hydraulic and thermal erosion over time, with a way to scrub its progression. Sy
 *Early brainstorm, 2026-09-02. Storytelling as another procedural system rather than authored content.*
 
 - **Population growth.** Place population, choose a starting development level, let it progress along the timeline.
+- **AI backstory.** A language model writes a backstory for each planet from its procedural settings. Not built.
 - **Apocalyptic scenarios**: nuclear strike with configurable radius and fallout, meteor impact, climate change as slow degradation, ice age, volcanic eruption.
 
 ---

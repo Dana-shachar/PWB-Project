@@ -13,6 +13,7 @@ export interface DemoControls {
   showChunkOutline: () => void; // the open chunk's square on the planet, as a drawn selection leaves it
   setView: (mode: ViewMode) => void;
   setStage: (stage: PipelineStage) => void;
+  setTimelineExpanded: (expanded: boolean) => void; // the timeline's tracks shown, or minimized
   planet: ReturnType<typeof usePlanetControls>;
   layers: NoiseLayer[];
   setLayers: (layers: NoiseLayer[]) => void;

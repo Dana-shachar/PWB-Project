@@ -1,11 +1,44 @@
 # Demo Plan
 
-`Last updated: 2026-12-01`
+`Last updated: 2026-12-02`
 
 *The final demo: one story from a blank planet to walking in an evolving forest, and what is still to build for it.*
 
 > [!NOTE]
 > The thread: one seed grows a whole world, and the view zooms from the planet down to a single plant and watches it change over time. Each act shows a level is procedural (made from rules and numbers, not drawn) and scalable (the same systems at every size).
+
+---
+
+## 🎙️ Narration
+
+*What Dana says over the 3:30 video at the final review, by section, as approved 2026-12-02.*
+
+**Intro**
+- This is a generator for alien planets and the life on them. You play creator: you set a planet's starting conditions, then watch what grows from them. Each planet works like an experiment, a way to discover worlds you wouldn't have imagined designing by hand. Everything you'll see is procedural, from the whole planet down to a single plant at eye level.
+
+**Planets**
+- The terrain is built from layers of noise. Each layer carries its own mask that decides where on the planet it applies, so continents, mountains and plains sit apart the way real terrain does.
+- An erosion filter then carves branching gullies and ridges.
+- Water colored by its depth, waves driven by the wind and tides pulled by the moons. The climate sets how wet and hot the world is, and the atmosphere wraps it in haze and clouds. Randomize rolls a few hidden drivers, like how rugged or how stormy a world is, so every new planet comes out coherent.
+
+**Flora planet**
+- An example of a hospitable planet I made. I set its ground, its climate and its colors, then grew life from those conditions: first algae and moss, then grass, trees and shrubs.
+
+**Tree builder**
+- Every plant starts as a species. You can build one by hand or randomize it and then tweak it. The trunk, the branches, the leaves and the kind of plant are all generated from a set of genes.
+- Every plant also goes through its life stages, from sprout to adult to old. Vary mutates a species' genes into a related variant, so you can build a whole family of species that will later evolve and mutate over time.
+
+**Walk mode**
+- After building the trees, they're placed procedurally on the ground.
+- Each plant grows according to sunlight, moisture and slope.
+- Each tree species and its variants claim their own territory and grow in stands, dense hearts with clearings between them, clustered tight or loose by their genes.
+- Every tree is at its own stage of life: sprouts, adults, old trees and dying ones, each replaced by the next generation.
+
+**World Clock and debug layers**
+- The World Clock is how the planet moves through long stretches of time, with the goal of imitating evolution.
+- For now, the trees' life cycles are built: press Play and they grow, age, die and are replaced by new ones, across a thousand years.
+- *(debug view)* Behind the scenes, I used debug layers to keep a world this size running.
+- The patch view shows how the ground loads in pieces that gain detail as you come closer, the plant map shows where plants are placed, and the timing view shows what each part costs to draw.
 
 ---
 

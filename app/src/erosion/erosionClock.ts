@@ -26,6 +26,8 @@ export function erosionTrack(erosion: Erosion): ClockTrack {
       : [],
     stale: erosion.isStale,
     progress: null,
+    about: 'Erosion: water carves the land over these years, and the lakes refill on the carved ground',
+    offNote: erosion.enabled ? undefined : 'Erosion is off: turn it on in Climate',
   };
 }
 

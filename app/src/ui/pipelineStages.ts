@@ -8,18 +8,14 @@
 // Color Texturing is deliberately not one of these — Dana, 2026-10-07:
 // "it's a general menu like the lighting and planet controls" — it lives
 // with the general settings instead (ROADMAP.md, Stage 11).
-export type PipelineStage = 'terrain' | 'atmosphere' | 'biome' | 'population' | 'events' | 'clock';
+export type PipelineStage = 'terrain' | 'atmosphere' | 'biome' | 'population' | 'events';
 
-// hasTimeline: whether this stage's content plays out over time and gets the
-// global bottom timeline dock (App.tsx) rather than a static settings panel.
-// Only the World Clock has a timeline: the living systems' tracks and erosion's (Dana, 2026-11-17).
-export const PIPELINE_STAGES: { key: PipelineStage; label: string; hasTimeline?: boolean }[] = [
+// The timeline is no stage: it shows under every section (Dana, 2026-12-10), as Houdini's playbar does.
+export const PIPELINE_STAGES: { key: PipelineStage; label: string }[] = [
   { key: 'terrain', label: 'Terrain' },
   // Climate became Atmosphere (Dana, 2026-10-27); selected from its own left-panel section.
   { key: 'atmosphere', label: 'Climate System' },
   { key: 'biome', label: 'Biome' },
   { key: 'population', label: 'Population' },
   { key: 'events', label: 'Events' },
-  // One clock for the living systems and erosion.
-  { key: 'clock', label: 'World Clock', hasTimeline: true },
 ];

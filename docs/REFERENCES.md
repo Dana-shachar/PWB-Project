@@ -209,6 +209,7 @@
 - Plants in aggregate per cell, as ecologists' global vegetation models do, because individual plants as circles get "computationally costly" beyond about 1 km². Trees and shrubs store count, summed heights and summed ages per cell; grass only a density; dead matter turns to humus at 30% a year.
 - Viability per plant type from a hat function per input (temperature with a 6.5 °C/km lapse rate, soil moisture, sun hours with terrain shadow), the lowest one wins (Liebig's law). Yearly: germination in proportion to vigor times free space if unstressed (0.24 saplings/m² for woody plants), growth by vigor, death by self-thinning (coverage above 1), stress and old age; taller layers shade lower ones.
 - Used (2026-12-01): its birth, growth and death per year as the trees' and shrubs' life cycles on the World Clock, worked out per spot from the year instead of stepped (`[S103]`); death by crowding and stress not yet.
+- Grass (read 2026-12-10): not counted as plants; its vigor becomes a density directly, with no growth or death of its own. Taller layers shade lower ones by reducing sun exposure in proportion to their density, so grass fills open ground and thins as trees grow. Seeds are assumed already in the soil (no spread between cells). Planned for grass on the timeline (`ROADMAP.md`).
 - *Cordonnier, Galin, Gain, Benes, Guérin, Peytavie, Cani, ACM TOG 36(4) 134, 2017; PDF in the course folder. Read 2026-11-10*
 
 **Evolving plant shapes from parameter genomes** · Sims 1991 · `method used`
@@ -699,6 +700,26 @@
 - A main sequence holds sub-sequences as sections on tracks, each with its own play rate; a section's length is trimmed by dragging its edge.
 - Used: a row per living system, its length dragged at its end (`[S96]`).
 - *[Time Warp track](https://dev.epicgames.com/documentation/unreal-engine/time-warp-track-in-unreal-engine). Search summary 2026-11-16*
+
+**The playbar under every view, a simulation's settings on its own node** · Houdini · `UX pattern used`
+- The playbar sits at the bottom of the window whatever pane is open; a simulation's settings live on its node, never on the playbar.
+- Used: the timeline under every section, minimized by default; it only changes the year, and Evolution stays in Biome as Erosion stays in its own section (`[S96]`).
+- *[Playbar](https://www.sidefx.com/docs/houdini/anim/playbar.html) · [Global animation options](https://www.sidefx.com/docs/houdini/ref/windows/global_anim_opts.html) · [DOP network](https://www.sidefx.com/docs/houdini/nodes/obj/dopnet.html). Read 2026-12-10*
+
+**A muted track stays listed, greyed out** · Unreal Engine, Sequencer · `UX pattern used`
+- A disabled or muted track keeps its row but is drawn dimmed and does nothing.
+- Used: every time-relevant system keeps a track; one whose section is off is dimmed and says how to turn it on (`[S96]`).
+- *[Sequencer track list](https://dev.epicgames.com/documentation/unreal-engine/sequencer-track-list-in-unreal-engine) · [forum: mute, solo, disable](https://forums.unrealengine.com/t/mute-solo-disable-sequencer-track/2700879). Read 2026-12-10*
+
+**A compact timeline header** · Blender · `UX pattern`
+- The timeline editor collapses to its header: playback controls and the current frame, the tracks hidden.
+- Used: the minimized timeline (Play and the year in one thin row).
+- *[Blender, Timeline](https://docs.blender.org/manual/en/3.0/editors/timeline.html) · [Animation editors](https://docs.blender.org/manual/en/5.2/animation/animation_editors.html). Read 2026-12-10*
+
+**The player's design kept apart from automatic evolution** · Thrive · `background`
+- The player edits a species in an editor; auto-evo mutates the other species between sessions, and the design stays the player's.
+- Behind the plan for the Tree view: editing changes the design, every era evolves from it.
+- *[Devblog 20, solving evolution](https://revolutionarygamesstudio.com/devblog-20-lets-try-to-solve-evolution/) · [Editor vs. mutation](https://community.revolutionarygamesstudio.com/t/editor-vs-mutation/451). Read 2026-12-10*
 
 **A simulation cached as it plays, its valid range drawn on the timeline** · Blender, simulation zone · `UX pattern`
 - Inputs read once at the start, then a fixed step per frame; frames are cached during playback and the valid cache shows as a line on the timeline.

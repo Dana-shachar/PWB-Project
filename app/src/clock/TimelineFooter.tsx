@@ -26,18 +26,51 @@ interface TimelineFooterProps {
   onZoomOut: () => void;
   onZoomIn: () => void;
   disabled?: boolean; // nothing to show yet
+  minimized?: boolean; // the World Clock minimized: Play and the year only
+  hideTransport?: boolean; // the open World Clock draws Stop and Play beside its tracks instead
+  trailing?: React.ReactNode; // the minimized timeline's expand button, at the row's end
 }
 
-// The bottom row both timelines share: the exact year on the left, the transport in the middle, and the unit and
-// After Effects' time zoom (small mountain, slider, large mountain) on the right.
+// The bottom row both timelines share: the transport, the unit and After Effects' time zoom (small mountain, slider,
+// large mountain) on the left, the exact year on the right (Dana, 2026-12-11).
 export function TimelineFooter(props: TimelineFooterProps) {
-  const { disabled = false, transportDisabled } = props;
-  const transportOff = disabled || transportDisabled;
-  const transportTip = (label: string) => (transportOff && props.transportNote ? props.transportNote : label);
+  const { disabled = false } = props;
+  const minimized = props.minimized ?? false;
 
   return (
-    <div className="timeline-footer">
+    <div className={'timeline-footer' + (minimized ? ' timeline-footer--minimized' : '')}>
+      {!props.hideTransport && <TimelineTransport {...props} />}
+      <div className="timeline-footer-rest">
+        <div className="timeline-view-controls">
+          {!minimized && (
+          <>
+          <Select inline label="Unit" value={props.unit} onChange={(value) => props.onUnitChange(value as TimelineUnit)} options={UNIT_OPTIONS} disabled={disabled} />
+          <div className="timeline-zoom">
+            <button type="button" className="erosion-timeline-zoom-btn ui-tooltip-anchor" onClick={props.onZoomOut} disabled={disabled}>
+              <TimeZoomOutIcon />
+              <span className="ui-tooltip">Zoom out</span>
+            </button>
+            <input
+              type="range"
+              className="ui-slider-track timeline-zoom-slider"
+              aria-label="Time zoom"
+              min={0}
+              max={1}
+              step={0.001}
+              value={props.zoomLevel}
+              disabled={disabled}
+              onChange={(event) => props.onZoomTo(Number(event.target.value))}
+            />
+            <button type="button" className="erosion-timeline-zoom-btn ui-tooltip-anchor" onClick={props.onZoomIn} disabled={disabled}>
+              <TimeZoomInIcon />
+              <span className="ui-tooltip">Zoom in</span>
+            </button>
+          </div>
+          </>
+          )}
+        </div>
       <div className="erosion-timeline-readout">
+        {props.status && <span className="timeline-status" role="status">{props.status}</span>}
         <input
           type="text"
           className="ui-slider-field"
@@ -53,44 +86,29 @@ export function TimelineFooter(props: TimelineFooterProps) {
           }}
         />
         <span className="erosion-timeline-readout-label">{props.readoutTotal}</span>
-        {props.status && <span className="timeline-status" role="status">{props.status}</span>}
       </div>
+      {props.trailing}
+      </div>
+    </div>
+  );
+}
 
-      <div className="timeline-transport">
+// Stop and Play: in the bottom row, or beside the open World Clock's tracks.
+export function TimelineTransport(props: TimelineFooterProps & { className?: string; style?: React.CSSProperties }) {
+  const transportOff = (props.disabled ?? false) || props.transportDisabled;
+  const transportTip = (label: string) => (transportOff && props.transportNote ? props.transportNote : label);
+  return (
+    <div className={'timeline-transport' + (props.className ? ' ' + props.className : '')} style={props.style}>
+      {!props.minimized && (
         <button type="button" className="erosion-timeline-transport-btn timeline-transport-btn ui-tooltip-anchor" aria-disabled={transportOff} onClick={() => !transportOff && props.onStop()}>
           <StopIcon />
           <span className="ui-tooltip">{transportTip('Stop')}</span>
         </button>
-        <button type="button" className="erosion-timeline-transport-btn timeline-transport-btn ui-tooltip-anchor" aria-disabled={transportOff} onClick={() => !transportOff && props.onPlayPause()}>
-          {props.playing ? <PauseIcon /> : <PlayIcon />}
-          <span className="ui-tooltip">{transportTip(props.playing ? 'Pause' : 'Play')}</span>
-        </button>
-      </div>
-
-      <div className="timeline-view-controls">
-        <Select inline label="Unit" value={props.unit} onChange={(value) => props.onUnitChange(value as TimelineUnit)} options={UNIT_OPTIONS} disabled={disabled} />
-        <div className="timeline-zoom">
-          <button type="button" className="erosion-timeline-zoom-btn ui-tooltip-anchor" onClick={props.onZoomOut} disabled={disabled}>
-            <TimeZoomOutIcon />
-            <span className="ui-tooltip">Zoom out</span>
-          </button>
-          <input
-            type="range"
-            className="ui-slider-track timeline-zoom-slider"
-            aria-label="Time zoom"
-            min={0}
-            max={1}
-            step={0.001}
-            value={props.zoomLevel}
-            disabled={disabled}
-            onChange={(event) => props.onZoomTo(Number(event.target.value))}
-          />
-          <button type="button" className="erosion-timeline-zoom-btn ui-tooltip-anchor" onClick={props.onZoomIn} disabled={disabled}>
-            <TimeZoomInIcon />
-            <span className="ui-tooltip">Zoom in</span>
-          </button>
-        </div>
-      </div>
+      )}
+      <button type="button" className="erosion-timeline-transport-btn timeline-transport-btn ui-tooltip-anchor" aria-disabled={transportOff} onClick={() => !transportOff && props.onPlayPause()}>
+        {props.playing ? <PauseIcon /> : <PlayIcon />}
+        <span className="ui-tooltip">{transportTip(props.playing ? 'Pause' : 'Play: trees and shrubs grow, age and evolve')}</span>
+      </button>
     </div>
   );
 }

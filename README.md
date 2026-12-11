@@ -1,25 +1,38 @@
 # Procedural World Building
 
-`Last updated: 2026-10-26`
+`Last updated: 2026-12-02`
 
 ## 🌍 The project
 
 *What this is, the idea behind it, and what inspired it.*
 
-> 📌 **Concept:** This is a world-building tool and experimentation setting for alien planets, inspired by exploration games such as *No Man's Sky*, *Sable* and *Everything*, and by the invented worlds of science fiction and fantasy books such as *Dune* and *Mission of Gravity*. Each planet works as an experiment: the user sets its initial conditions and observes how the world develops from them. These conditions cover its terrain, water, atmosphere, climate, materials and colors, including extreme ones, and the user can select an area and explore it up close, including on foot in a first-person walk mode. Features such as erosion and the formation of lakes emerge from simulation.
+> 📌 **Concept:** A generator for alien planets and the life on them. You play creator: you set a planet's starting conditions, then watch what grows from them. Each planet works like an experiment, a way to discover worlds you wouldn't have imagined designing by hand.
+> - **The planet:** terrain from layers of noise, each masked to its own region, then eroded; a sea and lakes colored by depth, with waves and tides; a climate; an atmosphere of haze and clouds.
+> - **Life:** algae, moss, grass, shrubs and trees, placed where the planet's conditions allow. Every plant species is grown from its own set of genes, and its variants are mutations of them.
+> - **Time:** on the World Clock, trees and shrubs live in generations that are born, grow, age, die and are replaced.
+> - **Scale:** everything is procedural, from the whole planet down to a single plant at eye level, explored on foot in walk mode.
 >
 > **Research question:** How can experimenting with a planet's initial conditions lead people to imagine and create worlds they would not have thought of on their own?
 >
-> **Future features:**
-> - **Evolution:** a world clock that speeds up time to show how the planet's environment develops, and evolutionary agents that simulate different life forms.
-> - **AI backstory:** a language model that writes a backstory for each planet based on its procedural settings.
+> **Visual inspiration:** exploration games such as *No Man's Sky*, *Sable* and *Everything*, the invented worlds of books such as *Dune* and *Mission of Gravity*, and Karl Sims's *Panspermia*. The inspiration is aesthetic only; every source is in [`REFERENCES.md`](docs/REFERENCES.md).
 >
-** inspiration references can be found in the REFERENCES md.
+> **Next:** species that evolve from era to era, then animals.
+
+### 🤖 How it was made
+
+*Built with Claude Code, an AI coding assistant, under a fixed process.*
+
+- **Roles:** I set the concept, the design and every decision; Claude researched sources, proposed plans and wrote the code.
+- **The cycle:** every feature went plan → my approval → code → my test → docs → commit. Nothing was built before I approved it.
+- **Sourced, not invented:** every method had to come from a named paper, engine or tested code (all in [`REFERENCES.md`](docs/REFERENCES.md)). Guessed methods weren't allowed, and guessed numbers are flagged as tunable.
+- **Tested by eye and by measurement:** I judged every look in the app; performance problems were measured before they were fixed (the debug layers came from this).
+- **The docs are the record:** [`SPEC.md`](docs/SPEC.md) holds every decision and why, and [`ISSUES.md`](docs/ISSUES.md) every bug and its fix, so the project's history can be traced.
+
 ---
 
-Cornell Tech, DESIGN 6197/4197, a procedural planet-building tool: paint and generate terrain on a sphere, built with Three.js + GLSL. This README is written for anyone with zero context on the project, what it is, and where everything lives. Kept up to date as the project changes, not a dated log.
+Cornell Tech, DESIGN 6197/4197. A procedural tool for building alien planets and growing life on them, running in the browser: React, TypeScript and three.js, with the terrain, water, sky and plants generated in GLSL shaders on the graphics card, and planets saved to Firebase. This README is written for anyone with zero context on the project, what it is, and where everything lives. Kept up to date as the project changes, not a dated log.
 
-This will eventually grow into the fuller README the course's final deliverable requires (conceptual premise, procedural systems/algorithms used, AI-assisted process, run instructions, credits), for now, at build stage, it covers what actually exists.
+**To run it:** in `app/`, run `npm install`, then `npm run dev`, and open the address it prints (usually `http://localhost:5173`).
 
 ![The land chunk: a river of blue water with sun glints and shore foam between green and brown hills.](docs/screenshots/2026-10-26-chunk-water.png)
 *Current state, 2026-10-26: water on the land chunk.*
@@ -155,3 +168,24 @@ Colors, lighting and distances with no design rationale yet are greppable and tr
 *Every outside source, with what was taken from it, lives in `REFERENCES.md`.*
 
 That covers the noise implementations used directly in the code, the methods behind the planet's terrain, and the tools and papers that shaped the pipeline's structure. Kept in one file so a source is cited once rather than repeated across docs.
+
+---
+
+## 🙏 Credits
+
+*Outside code and assets used in the app. Every method and paper behind the systems is in [`REFERENCES.md`](docs/REFERENCES.md).*
+
+**Libraries**
+- three.js (MIT), React (MIT), Firebase (Apache 2.0), Vite (MIT).
+- EZ-Tree, Dan Greenheck (MIT): the trunks and limbs of every tree and shrub, driven by the species' genes.
+
+**Code adapted into the shaders**
+- 3D Perlin and simplex noise, Stefan Gustavson and Ian McEwan of Ashima Arts (MIT).
+- Fast and Gorgeous Erosion Filter, Rune Skovbo Johansen, in its 3D port by Estqes (Mozilla Public License 2.0).
+- "Seascape", Alexander Alekseev (TDM), 2014 (CC BY-NC-SA 3.0): the water's waves and color.
+- Quick_Grass, SimonDev (MIT): the grass blades and their wind.
+- The sky dome gradient, from three.js's `webgl_lights_hemisphere` example (MIT).
+
+**Assets**
+- `waternormals.jpg`, from the three.js examples (assumed MIT, as part of the three.js repo): the small ripples on the water.
+- Helvetica for the interface, licensed and not included in the repo.

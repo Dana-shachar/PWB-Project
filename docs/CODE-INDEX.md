@@ -412,15 +412,15 @@
 
 **clock/worldClock.ts**
 - What it is: the clock's year (null keeps the playhead at the end) and the track type.
-- Key names: `useWorldClock`, `ClockTrack` (`start`, `length`, `setLength`, `cachedRanges`, `stale`, `progress`), `TrackProgress`, `trackEnd`.
+- Key names: `useWorldClock` (`expanded`, `setExpanded`: the timeline minimized or open), `ClockTrack` (`start`, `length`, `setLength`, `cachedRanges`, `stale`, `progress`, `about`: the name's tooltip, `offNote`: set while its section is off), `TrackProgress`, `trackEnd`, `spanTracks` (the tracks that set the span).
 
 **clock/WorldClockDock.tsx**, **clock/TrackBar.tsx**
-- What it is: the dock (one grid: ruler, a row per track, playhead, navigator; then the bottom row) and a track's row (name, bar, length grip with a cursor readout, render band, ready bands).
-- Key names: `WorldClockDock` (`SPAN_HEADROOM`, `handleScrubDown`, `PLAY_SECONDS`, `handlePlayPause`: Play moves only the Trees track, `heldYear` in `useWorldClock` holds the biome and erosion), `TrackBar` (`handleEndDown`, `handleKeyDown`).
+- What it is: the dock, under every section (minimized: one row; open: one grid with Stop and Play centered on the tracks, ruler, a row per track, playhead, navigator, then the bottom row) and a track's row (name with its tooltip, bar, length grip with a cursor readout, render band, ready bands, a note such as "Pause player to update"; dimmed while `disabled`).
+- Key names: `WorldClockDock` (`SPAN_HEADROOM`, `handleScrubDown`, `PLAY_SECONDS`, `handlePlayPause`: Play moves only the Trees track, `heldYear` in `useWorldClock` holds the biome and erosion; `allOff`, `expandBtn`), `TrackBar` (`note`, `handleEndDown`, `handleKeyDown`).
 
 **clock/timeRuler.ts**, **clock/timelineView.ts**, **clock/TimelineFooter.tsx**
-- What it is: tick steps and labels (yr, kyr, Myr), the zoomed window (buttons, slider, scroll, navigator), and the bottom row (year, Stop and Play/Pause, Unit, After Effects' time zoom, run status).
-- Key names: `rulerTicks`, `formatTickValue`, `formatCompactYears`, `useTimelineView` (`zoomTo`, `zoomLevel`, `handleNavigatorPan`, `handleNavigatorEdge`), `TimelineFooter`.
+- What it is: tick steps and labels (yr, kyr, Myr), the zoomed window (buttons, slider, scroll, navigator), and the bottom row (Stop and Play/Pause, Unit, After Effects' time zoom on the left; run status and the year on the right).
+- Key names: `rulerTicks`, `formatTickValue`, `formatCompactYears`, `useTimelineView` (`zoomTo`, `zoomLevel`, `handleNavigatorPan`, `handleNavigatorEdge`), `TimelineFooter` (`minimized`, `hideTransport`, `trailing`), `TimelineTransport`.
 
 ---
 

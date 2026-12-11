@@ -1,6 +1,6 @@
 # 📐 Spec
 
-`Last updated: 2026-12-01`
+`Last updated: 2026-12-02`
 
 *What the system is: its architecture, and the decisions that define it.*
 
@@ -29,6 +29,38 @@
 IDs are assigned in date order and never reused, so `ISSUES.md` and `ROADMAP.md` can cite a decision and keep citing it. Entries are grouped by topic, newest first within each group.
 
 </details>
+
+---
+
+## 🔭 Procedural systems at a glance
+
+*What drives each part of the world, and the method behind it. Each line links to its full decision below; sources are in `REFERENCES.md`.*
+
+**Terrain**
+- Layers of 3D noise (Perlin, simplex, Voronoi and others) computed on the GPU, each with warp, octave, ridged and terrace modifiers (`[S17]`) and its own mask deciding where on the planet it applies (`[S31]`, as in Gaea).
+- An erosion filter carves branching gullies and ridges per point, so it stays seamless at any zoom (`[S66]`, Rune Skovbo Johansen's filter).
+
+**Water and climate**
+- One climate per planet: liquid, rainfall and temperature (`[S56]`).
+- Lakes fill from a water budget, each until evaporation balances its inflow, then spill at the rim (`[S54]`, `[S67]`); water is colored by its depth, and tides scale with the moons (`[S76]`).
+
+**Atmosphere**
+- Haze and clouds follow the planet's broad shape (`[S40]`, `[S49]`).
+
+**Variants**
+- Randomize rolls a few hidden drivers and derives the related controls from them, so every new planet is different and coherent; locked colors stay put (`[S45]`).
+
+**Life**
+- Algae and moss grow on a grid by Cordonnier 2017's rules: each cell scored for its conditions, growth into free space, die-back under stress (`[S85]`); variants compete per cell (`[S87]`).
+- Every tree and shrub species is a set of genes fed to EZ-Tree, generated live, never a stored model; Vary mutates the genes into a related species (`[S97]`).
+- Forests form in three layers: species territories, stands with clearings, and clusters set by each species' Spread gene (`[S102]`); grass grows from the same density map (`[S100]`).
+
+**Time**
+- The World Clock holds one year for the whole world, with a track per living system (`[S96]`); trees and shrubs live in generations that are born, grow, age, die and are replaced (`[S103]`).
+
+**Performance**
+- The planet is a cube sphere split into patches (`[S18]`, `[S19]`) that gain detail by their size on screen (`[S32]`, screen-space error as in Cesium), with terrain computed on the GPU and read back only on demand (`[S02]`).
+- A debug view shows the patches, the plant density map and each part's drawing cost (`[S90]`).
 
 ---
 
@@ -618,7 +650,7 @@ IDs are assigned in date order and never reused, so `ISSUES.md` and `ROADMAP.md`
 ### [S70] Time has its own World Clock · `decided`
 **Decided:** 2026-11-03, revised 2026-11-17
 
-- The World Clock is its own section, the one clock the living systems and erosion share (`[S96]`); no other section has a timeline.
+- The World Clock is the one timeline the living systems and erosion share (`[S96]`). Since 2026-12-11 it is no section of its own: it shows under every section, as Houdini's playbar does.
 - Erosion is a track on it while switched on: its length is Duration, its saved checkpoints the ready bands, and the playhead shows erosion at that year from its saved run. Dana, 2026-11-17, replacing erosion's own timeline (2026-11-16).
 
 ### [S71] A chunk area is drawn on the planet · `decided`
@@ -841,8 +873,12 @@ IDs are assigned in date order and never reused, so `ISSUES.md` and `ROADMAP.md`
 - A track's length is dragged at its end on the dock, as Sequencer and Premiere trim a section. The exact number stays the system's own setting (Biome's Years).
 - Any year shows the state the full run passes through: steps and eras follow the track's length, and the run stops at the playhead. A shorter rerun with its own eras would tell a different history.
 - Live motion (waves, tide, clouds, spin) stays in real seconds, off the clock.
-- Both timelines share one layout: a ruler, the rows, the navigator, then a bottom row with the year, Stop and Play/Pause, Unit and After Effects' time zoom (small mountain, slider, large mountain). Ticks carry their unit in the geology convention for durations (yr, kyr, Myr). A dock opens fitted to its rows and drags taller like the side panels.
+- Both timelines share one layout: a ruler, the rows, the navigator, then a bottom row with Stop and Play/Pause, Unit and After Effects' time zoom on the left and the year on the right (small mountain, slider, large mountain). Ticks carry their unit in the geology convention for durations (yr, kyr, Myr). A dock opens fitted to its rows and drags taller like the side panels.
 - Play (2026-12-01) moves the year from the playhead to the Trees bar's end in 20 s. Only trees change while it plays: the biome and erosion hold their year and catch up once on pause, since a biome regrowth takes seconds.
+- Shown under every section, minimized by default to one row (Play, the year, Show timeline), as Houdini's playbar and Blender's timeline header. The timeline only changes the year; each system's settings stay in its own section. Dana, 2026-12-10.
+- Every time-relevant system keeps a track (Biome, Trees, Erosion); one whose section is off is dimmed, can't be dragged, says how to turn it on, and doesn't set the span, as Unreal greys out a muted track. With every one off the timeline reads "Nothing changes over time yet". Sea, climate, atmosphere and rocks have no track: they don't change over time.
+- It explains itself: each track's name says what changes over time, and while Play runs the bars that hold read "Pause player to update".
+- Layout when open: Stop and Play in their own column, centered on the tracks; Unit and zoom bottom left, the year bottom right; Hide timeline at the top right. Dana, 2026-12-11.
 - Planned: stored eras for scrubbing and playing the biome too (Houdini's nearest stored step), settings changed along the timeline (Cordonnier 2017), and a run popup.
 
 ### [S95] Moss is a color layer, broken up at large scale · `decided`
