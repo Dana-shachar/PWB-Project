@@ -1,6 +1,6 @@
 # 🐛 Issues
 
-`Last updated: 2026-12-01`
+`Last updated: 2026-12-14`
 
 *What is broken, what was broken and why, and problems tracked but not scheduled.*
 
@@ -11,11 +11,12 @@
 > Bugs only. Architecture and the decisions behind it are in `SPEC.md`. Status by stage is in `ROADMAP.md`.
 
 ```
-🔴 Open      22
-🟡 Partial   26
+🔴 Open      50
+🟡 Partial   52
+⏸️ Deferred  6
 ❓ Decision   2
 📋 Tracked    4
-✅ Fixed     59
+✅ Fixed     145
 ```
 
 <details>
@@ -41,19 +42,6 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ## 🪐 Planet mesh
 
 *The sphere itself, its seams, and the poles.*
-
-### [B80] The atmosphere stayed a ball on a jagged planet · `wrong but workable`
-**✅ Fixed:** 2026-10-31 · **Found:** 2026-10-30 · **Where:** `atmosphere/airGround.ts`, `shaders/atmosphere/planetAir.glsl`
-- Dana: on a spiky planet a wide dark ring sat between the sea's edge and the glow, with clouds floating in it; on a smooth planet the glow hugged the surface. Close up, a hard line ran around the peaks.
-- Cause: a structural bug. The haze, glow and clouds were spheres sized to the tallest peak (`[B76]`), and the haze's rays stopped at a sea-level sphere, so peaks in front of it got a full chord of air.
-- Fixed: the air stands on an averaged ground and the glow keeps a fixed gap (`[S49]`); each surface pixel hazes only the air in front of it (`[S46]`). Lone peaks still rise past the air, by design (Dana: "good enough").
-
-### [B76] Peaks poked through the atmosphere, and the camera could sink into them · `wrong but workable`
-**✅ Fixed:** 2026-10-30 · **Found:** 2026-10-30 · **Where:** `scene/SceneCanvas.tsx`, `atmosphere/planetHaze.ts`
-- Dana: on a tall planet the haze, glow and clouds stayed the same size whatever the shape, and the peaks stuck out.
-- Cause, measured: an infrastructure bug. The atmosphere and the camera's lowest height used the color ramp's range, which drops the top and bottom 1% on purpose. A log showed a true top of 7.49 against 6.07 used, about 4.3 units of terrain outside the atmosphere at amplitude 3.
-- Fixed: the true lowest and highest heights (`terrainBottom`, `terrainTop`) are kept next to the ramp's range; the haze, glow, clouds and the camera's floor use them, and the haze's shell always reaches past the highest peak.
-- Later (2026-10-31): the air's shape moved to an averaged ground, so it no longer grows with the tallest peak (`[B80]`).
 
 ### [B51] Zooming in doesn't reveal more terrain, unlike the land chunk · `wrong but workable`
 **🔴 Open:** 2026-10-26 · **Found:** 2026-10-26 · **Where:** `scene/Gumball.tsx`, `shaders/heightmap.frag.glsl`
@@ -85,20 +73,6 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Dana wants the slider shown as before, 128 to 2048 or more, higher is sharper: detail sharpens automatically by zoom, and the slider adds more or less on top.
 - Reverted (2026-10-26). The slider shows Resolution 128 to 8192 again, higher is sharper, stored as pixels. A probe showed the close-up patch at depth 0 to 3 of 11 with 7 px mesh cells against a 0.5 px threshold: the triangle budget was blocking splits, because the 256-cell tier makes each patch 16 times as costly. The mesh is now fixed at 64 cells (Cesium's 65-sample tiles), untested.
 
-### [B33] Planet near-froze when changing its Resolution · `wrong but workable`
-**✅ Fixed:** 2026-10-18 · **Found:** 2026-10-18 · **Where:** `scene/SceneCanvas.tsx`
-
-**What happened**
-- Dragging the planet's own Resolution (mesh segments) control made the whole app go choppy, nearly freezing (Dana: "very choppy performance, nearly freezing"), not just a minor slowdown.
-
-**Cause**
-- The `[radius, meshSegments]` effect ran on every single change with no debouncing, rebuilding the planet's entire sphere geometry *and* a full `WireframeGeometry` overlay every time, the second one unconditionally, even when wireframe display mode wasn't active and nothing was showing it. A dragged slider fires many rapid changes, each one triggering this same expensive double rebuild back to back.
-- This is the old single-mesh planet path specifically (`USE_PLANET_PATCHES` is currently `false`, the fallback from `[B?]`'s earlier black-planet regression), not the new patch system, which already picks up a radius change lazily, throttled, on its own.
-
-**Fix**
-- Debounced (150ms, same `setTimeout`/`clearTimeout` pattern `projectSettings/saveProject.ts` already uses for its own autosave): the geometry rebuild only runs once the value settles, not on every intermediate tick while dragging.
-- The wireframe overlay only rebuilds when wireframe mode is actually selected; otherwise it's marked stale (`wireframeStaleRef`) and rebuilt lazily the moment wireframe mode is next chosen, in the existing `[displayMode]` effect, rather than paying that cost on every resolution change regardless of whether it's ever shown.
-
 ### [B26] Soft blur and rough ridging at both poles · `minor`
 **🟡 Likely resolved by [B28]'s patch rendering, not yet visually confirmed** · **Found:** 2026-10-13 · **Where:** the heightmap's own format
 
@@ -111,6 +85,36 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - More precisely: the noise itself is correct at every point, `heightmap.frag.glsl`'s `uvToSpherePosition()` samples the true 3D position, not the distorted flat map. The actual cause is in `fragment.glsl`'s per-pixel bump mapping.
   - The analytic tangent `dPdu` correctly shrinks toward zero at the poles via its `cosLat` factor, but the finite-difference height gradient `dHdu` divides by a fixed UV-space `sampleOffset` (32/1024) with no equivalent tapering. Near a pole, that fixed UV offset spans an almost vanishing physical distance, so the gradient term comes to dominate the tangent exactly where the real tangent collapses toward zero.
   - Blur and ridging are the same ill-conditioned normal basis read two ways, blur where neighboring texels' noise happens to land close, ridging where it diverges, both equally likely since nothing tapers the base noise amplitude near a pole on this path.
+
+<details>
+<summary>✅ <b>Fixed (5)</b></summary>
+
+### [B80] The atmosphere stayed a ball on a jagged planet · `wrong but workable`
+**✅ Fixed:** 2026-10-31 · **Found:** 2026-10-30 · **Where:** `atmosphere/airGround.ts`, `shaders/atmosphere/planetAir.glsl`
+- Dana: on a spiky planet a wide dark ring sat between the sea's edge and the glow, with clouds floating in it; on a smooth planet the glow hugged the surface. Close up, a hard line ran around the peaks.
+- Cause: a structural bug. The haze, glow and clouds were spheres sized to the tallest peak (`[B76]`), and the haze's rays stopped at a sea-level sphere, so peaks in front of it got a full chord of air.
+- Fixed: the air stands on an averaged ground and the glow keeps a fixed gap (`[S49]`); each surface pixel hazes only the air in front of it (`[S46]`). Lone peaks still rise past the air, by design (Dana: "good enough").
+
+### [B76] Peaks poked through the atmosphere, and the camera could sink into them · `wrong but workable`
+**✅ Fixed:** 2026-10-30 · **Found:** 2026-10-30 · **Where:** `scene/SceneCanvas.tsx`, `atmosphere/planetHaze.ts`
+- Dana: on a tall planet the haze, glow and clouds stayed the same size whatever the shape, and the peaks stuck out.
+- Cause, measured: an infrastructure bug. The atmosphere and the camera's lowest height used the color ramp's range, which drops the top and bottom 1% on purpose. A log showed a true top of 7.49 against 6.07 used, about 4.3 units of terrain outside the atmosphere at amplitude 3.
+- Fixed: the true lowest and highest heights (`terrainBottom`, `terrainTop`) are kept next to the ramp's range; the haze, glow, clouds and the camera's floor use them, and the haze's shell always reaches past the highest peak.
+- Later (2026-10-31): the air's shape moved to an averaged ground, so it no longer grows with the tallest peak (`[B80]`).
+
+### [B33] Planet near-froze when changing its Resolution · `wrong but workable`
+**✅ Fixed:** 2026-10-18 · **Found:** 2026-10-18 · **Where:** `scene/SceneCanvas.tsx`
+
+**What happened**
+- Dragging the planet's own Resolution (mesh segments) control made the whole app go choppy, nearly freezing (Dana: "very choppy performance, nearly freezing"), not just a minor slowdown.
+
+**Cause**
+- The `[radius, meshSegments]` effect ran on every single change with no debouncing, rebuilding the planet's entire sphere geometry *and* a full `WireframeGeometry` overlay every time, the second one unconditionally, even when wireframe display mode wasn't active and nothing was showing it.
+- This is the old single-mesh planet path specifically (`USE_PLANET_PATCHES` is currently `false`, the fallback from `[B?]`'s earlier black-planet regression), not the new patch system, which already picks up a radius change lazily, throttled, on its own.
+
+**Fix**
+- Debounced (150ms, same `setTimeout`/`clearTimeout` pattern `projectSettings/saveProject.ts` already uses for its own autosave): the geometry rebuild only runs once the value settles, not on every intermediate tick while dragging.
+- The wireframe overlay only rebuilds when wireframe mode is actually selected; otherwise it's marked stale (`wireframeStaleRef`) and rebuilt lazily the moment wireframe mode is next chosen, in the existing `[displayMode]` effect, rather than paying that cost on every resolution change regardless of whether it's ever shown.
 
 ### [B24] Terrain tore into streaks at both poles · `blocks work`
 **✅ Fixed:** 2026-10-13 · **Found:** 2026-10-13 · **Where:** `planet/mesh.ts`
@@ -140,6 +144,8 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - "The shader compiled" was treated as proof the approach worked, when the failure was at bind time.
 - Several rounds went into reasoning about what should happen rather than looking at the rendered data. What found it was drawing the height value on screen as color.
 
+</details>
+
 ---
 
 ## 🎨 Painting & brush
@@ -163,6 +169,9 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 
 **Cause**
 - Likely the sphere's mesh resolution being too coarse for a narrow painted feature, since displacement only happens at vertices.
+
+<details>
+<summary>✅ <b>Fixed (6)</b></summary>
 
 ### [B13] Stroke drag hardened soft edges · `wrong but workable`
 **✅ Fixed:** 2026-09-22, after one wrong fix · **Found:** 2026-09-16
@@ -210,11 +219,16 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B09] Brush radius used the canvas's display size · `minor`
 **✅ Fixed:** 2026-09-16 · Converted against the texture's fixed resolution instead.
 
+</details>
+
 ---
 
 ## 🧱 Layers & noise
 
 *Generating terrain and composing it.*
+
+<details>
+<summary>✅ <b>Fixed (4)</b></summary>
 
 ### [B77] Terrain Randomize made nearly every planet a ball of spikes · `blocks work`
 **✅ Fixed:** 2026-10-30 · **Found:** 2026-10-30 · **Where:** `map/noiseLayers.ts`, `map/noiseRanges.ts`
@@ -244,11 +258,16 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B17] Old saved layers defaulted to hidden · `wrong but workable`
 **✅ Fixed:** 2026-09-23 · A missing field read as falsy rather than as visible.
 
+</details>
+
 ---
 
 ## 🧊 Land chunk
 
 *The flattened detail view and its two render styles.*
+
+<details>
+<summary>✅ <b>Fixed (7)</b></summary>
 
 ### [B78] A low moon showed through the sea and never faded at the horizon · `wrong but workable`
 **✅ Fixed:** 2026-10-30 · **Found:** 2026-10-30 · **Where:** `shaders/atmosphere/skyDome.frag.glsl`
@@ -269,13 +288,13 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - The land chunk's Resolution slider went up to 2048, but values past roughly 513 changed nothing in either render style, capped by `MAX_PATCH_SAMPLES`'s GPU-readback cost guardrail in `planet/patch.ts`.
 
 **First attempt, and the regression it caused**
-- The smooth style's heightmap was made to stay entirely GPU-side, baked on the *planet's* own `WebGLRenderer` and handed directly to the land chunk's material. This rendered as a completely flat, black, undisplaced chunk (Dana, 2026-10-17: "the chunk isnt showing the planet"). Root cause: the land chunk rendered through its *own*, separate `WebGLRenderer` on its own canvas, and a `WebGLRenderTarget`'s texture is a GPU resource owned by whichever renderer/context created it, it cannot be bound and sampled directly by a different one.
+- The smooth style's heightmap was made to stay entirely GPU-side, baked on the *planet's* own `WebGLRenderer` and handed directly to the land chunk's material.
 - Reverted to a CPU readback to stop the regression (now superseded by the fix below), which also meant giving up the higher resolution ceiling the first attempt claimed, since avoiding the readback entirely requires the two renderers to actually be one.
 
 **Real fix: one shared renderer for both panes**
-- New `scene/sharedViewportRenderer.ts`: one `THREE.WebGLRenderer` on one shared `<canvas>`, each pane drawn into its own rectangle via `setViewport`/`setScissor` every frame, the documented Three.js technique for multiple simultaneous views (`examples/webgl_multiple_elements.html`). `SceneCanvas.tsx`/`LandChunkCanvas.tsx` no longer create their own canvas, renderer, resize observer, or animation loop, each registers its scene/camera/per-frame callback and renders into its own `.planet-viewport`/`.land-chunk-viewport` div (now also each pane's own element for click-picking and its OrbitControls' DOM target, replacing the canvas both used to be).
+- New `scene/sharedViewportRenderer.ts`: one `THREE.WebGLRenderer` on one shared `<canvas>`, each pane drawn into its own rectangle via `setViewport`/`setScissor` every frame, the documented Three.js technique for multiple simultaneous views (`examples/webgl_multiple_elements.html`).
 - With both panes genuinely on one renderer, the GPU-only hand-off is valid again: `getPatchRegionTexture` (not `getPatchRegionElevation`) bakes a patch's heightmap once and hands the texture straight to the chunk's material, no CPU round trip, `MAX_PATCH_TEXTURE_RESOLUTION`/`clampPatchTextureResolution` (1024, GPU-only) back in `planet/patch.ts`, distinct from `MAX_PATCH_SAMPLES` (513), which still governs whatever *does* get read back (the color ramp's min/max, voxel's own CPU mesh data, untouched by this).
-- Smooth mode's texture is the planet's own multi-channel bake format (elevation in green); voxel's is still a plain single-channel CPU texture (red). `chunk.vert.glsl`/`chunk.frag.glsl`/`terrain.glsl`'s `heightmapShadow` all take a `uHeightMapGreenChannel` uniform (set per render style in `App.tsx`) to read the right one, rather than assuming either.
+- Smooth mode's texture is the planet's own multi-channel bake format (elevation in green); voxel's is still a plain single-channel CPU texture (red).
 - Dana was explicit voxel mode is allowed to stay restricted regardless: its own mesh is genuinely built from CPU data (`density.ts`'s `buildChunkHeights`), not just shaded by it, a real constraint already tracked as `[B05]`, untouched by any of this.
 
 **The remaining stall: a min/max reduction pyramid, not a bigger readback**
@@ -293,36 +312,36 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Dana caught the actual inconsistency, 2026-10-18: "the chunk should be a part of the planet... it should use the planet's values."
   - Computing any range fresh per patch, however correctly, means the same real elevation can read as a different color depending on which patch you're looking at, and duplicates work the planet already does.
   - The GIS convention for this (QGIS's `WholeRaster` raster-symbology option, see `REFERENCES.md`, "Whole-dataset vs. current-view color stretch") is a stretch computed once per dataset, applied everywhere, not recomputed per tile, exactly this project's own earlier decision that the ramp "should encompass all terrain levels that exist in the planet," which the chunk's own percent-clip work had drifted away from.
-- `SceneCanvas.tsx` gains `getElevationRange()`, returning the planet's own global range, already computed once whenever its heightmap changes and already kept live for every planet patch (`sharedUniformsRef`), nothing new to compute. `landChunk.ts`'s smooth and voxel branches both now read this instead of computing their own, voxel's CPU elevation data stays exactly as needed for its own mesh, only the ramp's range source changed. `minMaxRequestIdRef` and its race-guard, and the `computeElevationRange` import, are now dead and removed, nothing in this file computes a range anymore, it only reads one.
+- `SceneCanvas.tsx` gains `getElevationRange()`, returning the planet's own global range, already computed once whenever its heightmap changes and already kept live for every planet patch (`sharedUniformsRef`), nothing new to compute.
 - The GPU histogram pass above is no longer called by the chunk, but stays in the codebase: it's still the right mechanism for a real, separate follow-up (making the planet's own `updateElevationRange()` cheaper, which still does a full CPU readback today), not required for this fix, not yet approved to build.
 - Expected, not a bug: a small, flat-looking close-up patch may now show mostly one color if the planet's full range is much wider than what's visible in that one patch, that's the correct behavior for a whole-dataset stretch.
 
 **The wall/cut face: layers, then a flat color by design**
-- The chunk's vertical skirt walls showed repeating horizontal "layers" (Dana: "why does the chunk have layers"). Cause: the wall's bottom edge carried a placeholder uv of `(0,0)` while its top edge carried the real terrain uv, interpolated between the two down the wall's height, so the sampled point slid diagonally across the whole heightmap as you went down, reading unrelated elevation values and cycling the ramp into stripes. Fixed in `voxel/smoothMesh.ts`: the bottom edge now carries its own column's real uv too (not the placeholder), locking sampling to one real column the whole way down, no drift.
-- Dana then decided the wall shouldn't read the elevation ramp at all: "the color of the cut area should be one color of that height, which is likely the low elevation color." A cut face has no single elevation of its own to color by. Fixed in `shaders/chunk.frag.glsl`: the ramp calculation is now gated to `vDisplace > 0.5` (the real top surface only), walls/the bottom cap keep `surfaceColor`'s own default, `uBaseColor`, untouched by the ramp entirely.
+- The chunk's vertical skirt walls showed repeating horizontal "layers" (Dana: "why does the chunk have layers"). Cause: the wall's bottom edge carried a placeholder uv of `(0,0)` while its top edge carried the real terrain uv, interpolated between the two down the wall's height, so the sampled point slid diagonally across the whole heightmap as you went down, reading unrelated elevation values and cycling the ramp into stripes.
+- Dana then decided the wall shouldn't read the elevation ramp at all: "the color of the cut area should be one color of that height, which is likely the low elevation color." A cut face has no single elevation of its own to color by.
 - Dana then reversed that too: "and if the ground is cut in the middle of a mountain?? is it still low elevation colors?" A flat base color for every wall regardless of what it's under was wrong.
-  - Fixed, first attempt: the ramp was extended to walls using a new `wallElevationRaw`, recovered from the fragment's own world-space height, picked via `vDisplace > 0.5 ? elevationRaw : wallElevationRaw`. Since `vDisplace` is a per-vertex attribute that interpolates smoothly across a wall fragment, this ternary switched height sources mid-wall, at the exact line where interpolated `vDisplace` crosses 0.5, a hard color seam across every wall (Dana, 2026-10-19, screenshot: "there's a clear color border between the land chunk inside and outside color... a harsh border that shouldn't exist").
+  - Fixed, first attempt: the ramp was extended to walls using a new `wallElevationRaw`, recovered from the fragment's own world-space height, picked via `vDisplace > 0.5 ? elevationRaw : wallElevationRaw`.
   - **Real fix:** `wallElevationRaw` and the ternary were unnecessary, removed entirely. `elevationRaw` (the plain texture sample at `vUv`) already gives each wall fragment its own column's real terrain height, constant down the whole wall, because the uv-placeholder fix two steps above already made a wall's top and bottom vertices share one real uv, exactly the per-column coloring Dana wanted, with no second height source and no seam.
-- **Reopened, 2026-10-19:** the "expected, not a bug" line below was Dana's own earlier decision described after the fact, not something she'd signed off on seeing in practice, her retest showed real flattening and she rejected it ("it might be a tradeoff to you, i never agreed to this"). Still open: whether to revert to a per-patch range (the percent-clip histogram work below, already built, currently unused), add a separate local-contrast-stretch display layer on top of the global range (a different, real GIS convention from `WholeRaster`, to be researched before proposing specifics), or something else. Dana's call.
+- **Reopened, 2026-10-19:** the "expected, not a bug" line below was Dana's own earlier decision described after the fact, not something she'd signed off on seeing in practice, her retest showed real flattening and she rejected it ("it might be a tradeoff to you, i never agreed to this").
 
 **The wall ramp, take two: top and sides as two separate materials, not one shared value**
-- Dana's actual ask, restated in her own words: "cutting a slice of cake, the sides show the inside only, the top is the frosting and it does not bleed into the sides." The top surface keeps the real elevation ramp (`elevationRaw`, full detail, unchanged). The walls/bottom cap get their own plain, direct world-height-to-color mapping, no blending with the top's value at the boundary, no "subtle"/strata treatment, just the same `terrainRampColor` fed a different height source.
+- Dana's actual ask, restated in her own words: "cutting a slice of cake, the sides show the inside only, the top is the frosting and it does not bleed into the sides." The top surface keeps the real elevation ramp (`elevationRaw`, full detail, unchanged).
 - New `isTopSurface` attribute (`voxel/smoothMesh.ts`, threaded through `shaders/chunk.vert.glsl`/`chunk.frag.glsl` as `vIsTopSurface`), 1 for every vertex of a top-surface triangle, 0 for every vertex of a wall/cap triangle, always uniform within one triangle, unlike `displace` (which must stay mixed within a wall quad for vertex positioning).
   - Confirmed against real GLSL documentation first (Khronos forum threads on `flat`/provoking-vertex): a per-triangle-constant attribute shows up with no interpolation artifact, because interpolating a constant returns the same constant, this project's chunk mesh already builds the top surface and the walls as separate, non-shared triangles, so this applies directly.
-- `chunk.frag.glsl` now branches the ramp's elevation source on `vIsTopSurface` (not `vDisplace`, which is what caused the earlier mid-wall seam): top surface uses `elevationRaw`; walls/cap use a plain `(vWorldPosition.y / uMaxHeight) - 0.5`. The branch is safe this time because `vIsTopSurface` never takes an intermediate value within a triangle, so every fragment in a given triangle agrees on which side of the branch it's on.
+- `chunk.frag.glsl` now branches the ramp's elevation source on `vIsTopSurface` (not `vDisplace`, which is what caused the earlier mid-wall seam): top surface uses `elevationRaw`; walls/cap use a plain `(vWorldPosition.y / uMaxHeight) - 0.5`.
 - Voxel mode's own separate mesh (`voxel/meshWorker.ts`) also had to gain this attribute (shared shader), set uniformly to 1 for every face, voxel's own elevation-ramp coloring is already a known, accepted placeholder limitation (its `uv` is always `(0,0)`, unrelated to this fix), so this keeps its current behavior unchanged rather than silently improving or regressing it as a side effect.
 - **Same bleed, a different block:** Dana still saw a divide "from certain angles" after the above (2026-10-19). The normal-reconstruction block and the shadow block in `chunk.frag.glsl` were still gated on `vDisplace > 0.5`, not switched over to `vIsTopSurface` with the ramp.
-  - Since `vDisplace` still interpolates smoothly across a wall quad (it has to, for vertex positioning), the upper half of every wall was still getting the top surface's heightmap-gradient normal formula wrongly applied to it, switching to the wall's own correct flat normal only below the crossover point, invisible at light angles where the two normals happen to produce similar brightness, a sharp seam at others. Fixed: both blocks now key off `vIsTopSurface` too, same as the ramp.
+  - Since `vDisplace` still interpolates smoothly across a wall quad (it has to, for vertex positioning), the upper half of every wall was still getting the top surface's heightmap-gradient normal formula wrongly applied to it, switching to the wall's own correct flat normal only below the crossover point, invisible at light angles where the two normals happen to produce similar brightness, a sharp seam at others.
   - `vDisplace` itself is untouched, still needed for vertex positioning in `chunk.vert.glsl`.
 
 **The slider's own max still didn't match the real ceiling**
-- Diagnosed while chasing a separate flattening report: the Resolution slider's max was still 2048, while `MAX_PATCH_TEXTURE_RESOLUTION` (the real GPU-texture ceiling restored above) is 1024, the same honest-UI mismatch this issue originally started as, recurring in the newer cap. Fixed in `ui/Panel.tsx`: max lowered to 1024.
+- Diagnosed while chasing a separate flattening report: the Resolution slider's max was still 2048, while `MAX_PATCH_TEXTURE_RESOLUTION` (the real GPU-texture ceiling restored above) is 1024, the same honest-UI mismatch this issue originally started as, recurring in the newer cap.
 
 **The last piece: a flash to flat while actually dragging the slider**
-- Dana confirmed this wasn't flatness above some resolution, it was a brief flicker to flat on every single tick while dragging, in both render styles, masked above 1024 only because the clamp above meant nothing new was actually triggered up there, not because the flicker stopped happening. Two WebGL extension theories (float-texture linear filtering, rendering to a float target) were checked directly in Dana's own browser console and ruled out with certainty, neither was missing.
+- Dana confirmed this wasn't flatness above some resolution, it was a brief flicker to flat on every single tick while dragging, in both render styles, masked above 1024 only because the clamp above meant nothing new was actually triggered up there, not because the flicker stopped happening.
 - Live instrumentation (temporary `console.log`s, since removed) confirmed the real cycle: a dragged slider fires a full rebake, geometry rebuild, and mesh/material rebuild on every intermediate value, dozens of times a second, exactly the pattern already fixed once tonight for the planet's own resolution control, just never extended to the land chunk's own effect.
 - Fixed in `voxel/landChunk.ts`: the same 150ms debounce already used for the planet (`scene/SceneCanvas.tsx`), scoped specifically to `resolution` via a new `debouncedResolution` value, not the whole effect, a new patch, a layer edit, a finished erosion run, or a render-style switch all still run immediately through the effect's other dependencies, only continuous slider-dragging is delayed.
-- **Closed:** `voxel/LandChunkCanvas.tsx` was still rebuilding a brand new `ShaderMaterial` on every geometry change instead of reusing one and updating its uniforms, the documented Three.js anti-pattern this same investigation surfaced, on top of (not replaced by) the debounce above. Fixed: the material and mesh are now built once and kept for the component's whole lifetime; a later geometry change only swaps `mesh.geometry`, never rebuilds the material, so no shader recompile happens past the first time.
+- **Closed:** `voxel/LandChunkCanvas.tsx` was still rebuilding a brand new `ShaderMaterial` on every geometry change instead of reusing one and updating its uniforms, the documented Three.js anti-pattern this same investigation surfaced, on top of (not replaced by) the debounce above.
 
 ### [B23] The chunk's surface speckled with flickering dark patches · `wrong but workable`
 **✅ Fixed:** 2026-10-13 · **Found:** 2026-10-13 · **Where:** `voxel/smoothMesh.ts`
@@ -354,30 +373,35 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B20] Chunk sat half-buried under the grid · `minor`
 **✅ Fixed:** 2026-09-23 · The mesh centered all three axes including the vertical one.
 
+</details>
+
 ---
 
 ## 💡 Lighting
 
 *How surfaces are shaded.*
 
+<details>
+<summary>✅ <b>Fixed (4)</b></summary>
+
 ### [B75] Close up, the planet's glow was cut out off-center · `wrong but workable`
 **✅ Fixed:** 2026-10-30 · **Found:** 2026-10-30 · **Where:** `scene/controls.ts`, `applyAltitudeRates`
 - Dana: from a certain zoom, a planet-shaped gap in the glow sat beside the planet; dragging made it worse, and rotating left it in place. Glow changed its size.
-- Cause, measured: a structural bug. Close to the surface the camera's far limit shrank to the planet's horizon (40 to 44 units) while the glow's sphere reached 65 to 67, so its far side was cut off. The limit was also measured from the orbit point (32.5 away) instead of the planet's center (34.6), so after a pan the cut sat off-center.
+- Cause, measured: a structural bug. Close to the surface the camera's far limit shrank to the planet's horizon (40 to 44 units) while the glow's sphere reached 65 to 67, so its far side was cut off.
 - Fixed: the far limit is measured from the planet's center and always reaches past the glow's sphere. 📚 three.js: nothing beyond a camera's far limit is drawn.
 - ⚠️ A farther far limit means slightly coarser depth precision up close; watch for surface flicker.
 
 ### [B74] A stripe floated just off the planet's edge · `wrong but workable`
 **✅ Fixed:** 2026-10-30 · **Found:** 2026-10-28 · **Where:** `scene/SceneCanvas.tsx`, `atmosphere/planetHaze.ts`
 - Dana: a thin peach line ran around the planet with a dark gap between it and the edge; it should read as a soft haze, not a stripe.
-- Cause, measured: the haze treated the ground as a sphere at the tallest peak, 0.31 units (1.6% of the radius) above the sea, more than twice the air's own thickness (0.7%). The thickest air sat at that invisible edge, and sight lines just inside it stopped early, leaving the gap. Moving the ground to the sea surface moved the line onto the planet's edge (a test switch, Dana's screenshot).
+- Cause, measured: the haze treated the ground as a sphere at the tallest peak, 0.31 units (1.6% of the radius) above the sea, more than twice the air's own thickness (0.7%).
 - Fixed: the haze's ground is the lowest visible surface (the sea, or the deepest ground with water off), and the air is deeper (0.03 of the radius instead of 0.007), so the rim reads as a soft glow. Not realistic on purpose (Dana).
 - 💡 Exact alternative, not built: stop each sight line at the real surface through the depth buffer, so mountains get the right haze too (Sebastian Lague's atmosphere; only a summary read so far).
 
 ### [B72] The planet flickered while dragging a light slider · `wrong but workable`
 **✅ Fixed:** 2026-10-28 · **Found:** 2026-10-28 · **Where:** `scene/SceneCanvas.tsx`
 - Dana: the planet view flickered while dragging Ambient light, Wrap, Light elevation or the Shine sliders; the chunk did not.
-- Cause, measured: an ordering bug. Each slider rerun set the shared light to its raw direction, and the next frame's haze and clouds read it before it was turned to follow the camera, so for one frame they were lit 0.806 rad (46°) off. An A/B test with the old ambient ruled out the new colored fill.
+- Cause, measured: an ordering bug. Each slider rerun set the shared light to its raw direction, and the next frame's haze and clouds read it before it was turned to follow the camera, so for one frame they were lit 0.806 rad (46°) off.
 - Fixed: each frame turns the light first, before anything reads it, and the sliders set only the raw base direction.
 
 ### [B06] Terrain bumps didn't show in lighting · `wrong but workable`
@@ -390,17 +414,22 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - The sphere's tangent basis is computed analytically, so the normal is smooth and independent of mesh resolution.
 - Two follow-ups: tangents were unit-sphere-relative while displacement was world-scaled, and `normalMatrix` is auto-set by Three.js but not auto-declared in the fragment stage.
 
+</details>
+
 ---
 
 ## 🌈 Terrain color
 
 *The elevation color ramp, a placeholder for Stage 11's real height+climate+biome shader.*
 
+<details>
+<summary>✅ <b>Fixed (5)</b></summary>
+
 ### [B29] Color contrast still appears too suddenly · `minor`
 **✅ No longer reproducing:** 2026-10-19 (Dana: "it doesnt, its fine") · **Found:** 2026-10-13 · **Where:** `shaders/fragment.glsl`, `shaders/chunk.frag.glsl`
 
 **What happened**
-- The ramp's Mid/High contrast fades in as Height (%) rises, rather than always filling the full range, but Dana reported it still appeared too sudden even after that fix. Re-checked 2026-10-19 (after the unrelated chunk-color/[B32] work above), no longer seen. Left as-is, not re-diagnosed further, since there's nothing left to chase.
+- The ramp's Mid/High contrast fades in as Height (%) rises, rather than always filling the full range, but Dana reported it still appeared too sudden even after that fix.
 
 ### [B30] Steep terrain went near-black with Cast shadows off · `wrong but workable`
 **✅ Fixed:** 2026-10-14 · **Found:** 2026-10-14 · **Where:** `shaders/fragment.glsl`, `shaders/chunk.frag.glsl`, `shaders/terrain.glsl`
@@ -409,7 +438,7 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - With Color by elevation on, steep slopes read near-black even with Cast shadows off, crushing the ramp's own colors toward black instead of showing them (Dana, 2026-10-14: "the only darkening should be from shadows").
 
 **Cause**
-- `slopeAmbientOcclusion` cut the ambient term to as low as 0.4x of normal on any steep face, but only while Color by elevation was on. This terrain is almost entirely steep spike flanks, so ambient collapsed nearly everywhere; combined with faces turned away from the light, brightness bottomed out near black. Not a real shadow, a slope-based approximation standing in for one.
+- `slopeAmbientOcclusion` cut the ambient term to as low as 0.4x of normal on any steep face, but only while Color by elevation was on.
 
 **Fix**
 - Removed the slope darkening entirely, from both shaders and its now-unused definition in `terrain.glsl`. Brightness now comes only from the real ambient floor, real diffuse lighting, and actual cast shadows (land chunk only, for now).
@@ -423,13 +452,13 @@ IDs are assigned in date order and never reused, so a reference stays valid once
   - `randomizeTerrain()` (`map/noiseLayers.ts`) can independently roll `frequency` up to 20 (5x the default of 4), `heightScale` up to 10 (10x the default of 1), and `ridgedEnabled` true, all at the same time, this combination was a likely result of one randomize press, not a rare edge case.
 
 **Fix**
-- Added `ridgedFbm3D()`, a real per-octave ridged accumulation: each octave's own sample is folded via `ridge()` before being summed, weighted by the previous octave's own folded magnitude as a feedback term, matching the cited algorithm's structure rather than approximating it. Reuses the existing `ridge()` and `ridgeAmount`, no new uniforms. Only replaces the path when both Octaves and Ridged are enabled together, a single ridged sample with no octaves had nothing per-octave to fix.
+- Added `ridgedFbm3D()`, a real per-octave ridged accumulation: each octave's own sample is folded via `ridge()` before being summed, weighted by the previous octave's own folded magnitude as a feedback term, matching the cited algorithm's structure rather than approximating it.
 
 ### [B34] Harsh, noisy-looking lighting on dense chunk terrain · `minor`
 **✅ Fixed:** 2026-10-19 · **Found:** 2026-10-19 · **Where:** `shaders/chunk.frag.glsl`
 
 **Cause**
-- The top surface's per-fragment normal is rebuilt from the heightmap's own central-difference gradient (`chunk.frag.glsl`), reading 1 texel to either side. On this terrain's typically high-frequency, high-amplitude noise, a 1-texel step reads the noise's own grain as if it were the real slope, producing a sharp, metallic, "faceted" look under lighting rather than a smooth one.
+- The top surface's per-fragment normal is rebuilt from the heightmap's own central-difference gradient (`chunk.frag.glsl`), reading 1 texel to either side.
 
 **Fix**
 - Widened the gradient step to 32 texels, matching `fragment.glsl`'s (the planet's) own already-validated `sampleOffset` for the identical problem, same reasoning carried over rather than re-derived.
@@ -444,7 +473,9 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - `heightmapShadow` was a binary hit-test, a sample point either fully lit or fully shadowed (`return 0.0`/`return 1.0`), with no soft edge/penumbra at all. That's inherent to the simple raking self-shadow march this uses (real, cited technique, see `REFERENCES.md`), not a bug in how it's wired.
 
 **Fix**
-- Quilez's raymarched soft-shadow technique (see `REFERENCES.md`): the march now tracks the smallest ratio of (how far the ray sits above the sampled terrain, in world units) to (world distance traveled so far), `SHADOW_SOFTNESS` scaling how quickly a near-miss darkens, instead of returning a hard 0/1 the instant one sample occludes. Same march, same step count, no new samples. Adapted from the original SDF version (distance-to-nearest-surface) to this heightfield march's own ray-height-minus-sampled-height gap.
+- Quilez's raymarched soft-shadow technique (see `REFERENCES.md`): the march now tracks the smallest ratio of (how far the ray sits above the sampled terrain, in world units) to (world distance traveled so far), `SHADOW_SOFTNESS` scaling how quickly a near-miss darkens, instead of returning a hard 0/1 the instant one sample occludes.
+
+</details>
 
 ---
 
@@ -490,17 +521,6 @@ IDs are assigned in date order and never reused, so a reference stays valid once
   6. After the mirror fix: the grid gap is 0 to 2 m everywhere.
 - The water seen from walk mode, the straight shoreline and the color line at the shore are their own entries: `[B67]`, `[B68]`, `[B69]`.
 - 🧭 Dana, 2026-10-28: click-to-walk is replaced by long-press to walk, so the click pick (log 1's misses) is gone.
-
-### [B62] Every slider lags · `wrong but workable`
-**✅ Fixed 2026-10-26, Dana: "good enough"** · **Where:** `scene/SceneCanvas.tsx`, `map/heightmap.ts`, `planet/planetPatchMesh.ts`, `planet/PlanetPatchRenderer.ts`
-
-**What happens**
-- Dana, 2026-10-26: performance is bad and every slider lags. Not yet known whether it predates the water work.
-- Suspects, unconfirmed: every shown patch re-bakes on each change at Resolution 8192; every frame, every planet patch rebuilds its color ramp arrays (`applySharedUniforms`, now two ramps); the sea level slider used to re-bake everything (removed with option B).
-- Measured with `TEMP perf` logs: the whole-globe readback (`getElevationData`, 1024×512, synchronous) took 250 to 265 ms per slider tick, frames froze for 700 to 975 ms, and the per-frame ramp rebuild cost 4 to 8 ms. Orbiting with no slider gave steady 55 ms frames with only about 5 ms of CPU work, so the rest is the GPU (Resolution 8192, unconfirmed).
-- The cause repeated a problem already fixed for the chunk in `[B22]`. Fixed the same way: the planet's stats come from the GPU histogram (`getRegionHistogramAsync`, area-weighted for the globe), read asynchronously with a request ID, 150 ms after a slider pauses. Per-frame updates copy only the eye position (`applyFrameUniforms`); ramps are rebuilt once per change (`buildPatchRampArrays`).
-- Rule added to `.claude/CLAUDE.md`: reuse this repo's performance fixes before adding per-tick or per-frame work.
-- 📌 Not checked: whether the steady 55 ms frames while orbiting go away with Auto detail on. The `TEMP perf` logs are removed.
 
 ### [B61] Water too dark, opaque at a slant, and "% land" wrong with Roughness · `wrong but workable`
 **🟡 Fixed 2026-10-26, untested** · **Where:** `shaders/water.glsl`, `shaders/planetPatch.frag.glsl`, `shaders/chunkWater.frag.glsl`, `voxel/chunkWater.ts`, `shaders/heightmap.frag.glsl`
@@ -593,85 +613,9 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 
 ---
 
-### [B56] The land chunk can't zoom in past 10 km, so its edges always show · `wrong but workable`
-**✅ Fixed 2026-10-26** (Dana confirmed) · **Found:** 2026-10-26 · **Where:** `scene/Gumball.tsx`, `scene/controls.ts`, `voxel/LandChunkCanvas.tsx`, `voxel/ChunkPatchRenderer.ts`
-
-**What happened**
-- Dana: however far she zooms in, the chunk's edges and walls stay in view (screenshot, zoom slider at its maximum).
-- Retest of the second fix (2026-10-26): still there, and zooming past a certain point does nothing (screenshot, slider near its top, front wall in view).
-
-**Cause of the failed retest (from the code, not yet confirmed on screen)**
-- The zoom slider (`handleZoomInput`) moves the camera toward the orbit target without moving the target to the ground. Reset puts that target at (0, 0, 0), but the ground there is above 0 (`groundHeightAt` is never below 0), so the target is buried.
-- Zooming toward a buried point drives the camera into the terrain, `keepAboveFlatGround` lifts it back out each frame, and it stalls where the line enters the chunk, in front of its wall.
-- Confirmed by a console log (2026-10-26): after Reset the pivot sat at 0 with the ground at 0.72. The slider and Reset now move it to the ground (`pivotToGround`), but Dana's retest still stalls with the pivot on the ground, so a second cause remains, under investigation.
-- Also seen in the log: a pivot set from an off-center cursor sits on the view line, up to 1.3 units above the ground, not on it.
-- Second log (2026-10-26): zoom does keep going (the camera reached 145 m from the pivot, mid-chunk), so the stripes are not the chunk's outer walls. They are inner patch skirts, showing because the patches in front of the camera were not drawn.
-- 📚 Cause: three.js culls each mesh by bounds computed from its CPU positions. Chunk patches are built flat and lifted in the shader, so up close the near patches looked off screen and were skipped. A known three.js pitfall (three.js forum, "Update geometries' boundingBox taking shader displacement into account").
-- Fix (Dana confirmed): each patch's bounds now cover its real height range, the same box used to choose detail (`fitBounds` in `voxel/ChunkPatchRenderer.ts`, refit when the max height changes). The planet's patches are lifted the same way and may share this; to check after the chunk.
-
-**Cause (from the code)**
-- The chunk's zoom uses the plain percent rule (`levelToDistance` without a `surface`): 40 x 100 / 400 = 10 units, 10 km from the center of a 16 km chunk. The planet got a height-above-ground zoom in `[B51]`; the chunk never did. The orbit also always zooms toward the chunk's center.
-
-**Fix**
-- First try (measured from a pivot under the terrain, stopping above the highest peak) failed Dana's test: the zoom stopped high and the walls stayed in view.
-- 📚 Now Cesium's convention (`minimumPickingTerrainHeight`, `enableCollisionDetection`): a CPU copy of the chunk's heights (`groundHeightAt`, `raycastGround` in `voxel/chunkGround.ts`); before a drag or wheel zoom the pivot moves to the ground under the cursor, and the camera stays `MIN_CAMERA_ALTITUDE` of the chunk's size above the ground under it (`keepAboveFlatGround`).
-- Map-style navigation: `zoomToCursor` with `screenSpacePanning = false`, which keeps the orbit target on the ground plane (checked in three.js r185's OrbitControls source; with screen-space panning, zoom-to-cursor pulls the target off the ground). Panning now slides along the ground, as in `MapControls`.
-
-### [B66] A regular stripe, ridge or knit pattern on the ground up close · `wrong but workable`
-**✅ Fixed:** 2026-10-28, after three wrong fixes · **Found:** 2026-10-27 · **Where:** the land chunk's bake, `map/heightmap.ts` (`ensureChunkBase`), `shaders/heightmap/heightmap.frag.glsl` (`CHUNK_PATCH_PASS`)
-
-**What happened**
-- Dana, 2026-10-27: close to the ground on the land chunk (walk mode, low orbit), the terrain showed a very regular pattern: rows of stripes, square dimples, a fine knit, and later hard parallel ridges with stair-stepped edges.
-- It changed look with every noise type and setting but never went away, and it was clearest on flat ground near the water and on snow.
-
-![Before: walk mode on the land chunk, the ground covered in long, evenly spaced parallel stripes.](screenshots/2026-10-27-ground-stripes-before.png)
-*Before, 2026-10-27: parallel stripes up close.*
-
-**Cause**
-- The chunk computed every height as a point on the whole planet, a sphere of radius 1 scaled to 6000 km. A 32-bit float there only tells points apart about every 0.3 to 0.6 m, so the ground was really computed on a grid of about 0.6 m while being drawn every 12 cm.
-- Measured: at 12 cm spacing, 52 of 128 neighboring heights came out exactly identical, which noise can only do when the positions given to it are identical. Any sharp feature then became a staircase of 0.6 m steps, and the lighting turned the steps into stripes.
-
-![Midway: the same kind of ground after the smoothing pass, the ridges still drawn as blurry diagonal staircases.](screenshots/2026-10-28-ground-staircase-ridges.png)
-*Midway, 2026-10-28: the lines were gone, but the ridges were still a low-resolution staircase.*
-
-**Fix (Dana's approach)**
-- The land chunk gets its own height map: the whole chunk is baked once from the planet's noise, height only, 4096 by 4096 (about 4 m apart on a 16 km chunk, about 64 MB). At that spacing every point is distinct, so nothing rounds. It re-bakes only when the chunk, the layers, paint or the planet settings change.
-- Every close-up patch resamples that map with a cubic B-spline instead of recomputing the noise, so ridges stay smooth at any zoom. The lookup is measured from the chunk's center, so it keeps full precision at any depth.
-- Detail finer than the map comes from Roughness only, computed in the chunk's own small numbers, with each octave counted once (the share the map already holds is left out).
-- 📚 Upsample the coarser level and add detail: geometry clipmaps (Losasso and Hoppe 2004) and Proland (Bruneton and Neyret 2008). B-spline weights: GPU Gems 2, ch. 20 (Sigg and Hadwiger). Keeping GPU numbers small around a nearby origin: the planet-rendering threads on gamedev.net and the Godot forum. All from search summaries, not read in full.
-- Tradeoff: the noise layers' own shapes are only as fine as the map; finer texture is Roughness. ⚠️ A layer change re-bakes the whole 4096 map, which may pause for a moment.
-- Follow-up (2026-10-28): the pattern still showed under the water, because the water and the shadows read a separate, older 1025 bake. Both now read the chunk's 4096 map (`getChunkBaseTexture`, height in R and G, about 134 MB), so all of the chunk's terrain comes from one smooth source.
-
-![After: walk mode on the same chunk, smooth natural slopes down to the water, no stripes or ridges.](screenshots/2026-10-28-ground-smooth-after.png)
-*After, 2026-10-28: smooth slopes, no pattern.*
-
-**What was tried first and did not fix it**
-1. Changes to the extra fine octaves (own seeds, a small warp, rotated lattices) and to their fade limits, each on a theory and none measured. Removed.
-2. Measuring only the octaves finer than about 180 m from the chunk's center. Kept, the base map's own bake uses it, but the larger octaves still rounded.
-3. Smooth Voronoi (Quilez) on those octaves, then a 1 m Gaussian blur over every patch. Both only softened the staircase. Removed.
-- Ruled out by test along the way: shadows, Terrace, Jitter alone, patch borders, low-precision storage, the sample grid itself.
-- The lesson is now a working rule (`.claude/CLAUDE.md`, "How to fix bugs"): check a proposed mechanism against how established tools work before inventing one, and build only on a measured cause.
-
-### [B70] Atmosphere changes were never autosaved · `wrong but workable`
-**✅ Fixed:** 2026-10-28 · **Found:** 2026-10-28 · **Where:** `projectSettings/saveProject.ts`
-- Dana: a run of moon changes was lost on reload. The autosave fires 3 s after a change on its trigger list, and the list left out the atmosphere (sky, haze, clouds, wind, moons), Roughness and Auto detail, so they were only written when something else changed.
-- Fixed: all three are on the list now.
-
 ### [B71] After clicking a setting, walk mode sometimes doesn't respond · `wrong but workable`
 **🔴 Open, ⏸️ deferred (Dana, 2026-10-28)** · **Found:** 2026-10-28 · **Where:** `scene/walkMode.ts` (suspected)
 - Dana: walking stops answering the keys after clicking a control in the panel. Not measured; the guess is that the clicked control keeps keyboard focus. Next: log where the walking keys land (a temporary log in `handleKeyDown`).
-
-### [B73] Walk mode's eye sank into the ground after a sudden rise · `wrong but workable`
-**✅ Fixed:** 2026-10-28 · **Found:** 2026-10-28 · **Where:** `scene/walkMode.ts`
-- Dana: at high walk speed, walking uphill clipped into the hill.
-- Cause, measured: the eye height eases toward the ground at a fixed rate, so any fast rise left it under the ground. The log showed 19.15 m below after a 20.8 m shore move, catching up over about 12 frames.
-- Fixed: the eye never goes below the ground (or the sea) plus 0.5 m; the smoothing still eases it down. Not yet retested by Dana.
-
-### [B84] Clarity recolors the land, not just the water · `wrong but workable`
-**✅ Fixed:** 2026-11-01 · **Found:** 2026-11-01 · **Where:** `landRampFloor` in `planet/seaLevel.ts`
-- Dana (screenshots at low and high Clarity): the mountains change color, read as a lighting change, while the water itself barely changes.
-- Cause: the land color ramp started at the depth light reaches, which Clarity set, so moving Clarity re-stretched the whole land ramp.
-- Fixed: the ramp uses a fixed depth share. Clarity became meters, 1 to 200 on a log slider, turned into a share by `clarityDepthShare`, so it means the same in both views.
 
 ### [B81] No visible sun glitter path on the chunk water · `minor`
 **🔴 Open** · **Found:** 2026-10-31 · **Where:** `seaColor` in `shaders/water/oceanWaves.glsl`
@@ -680,42 +624,6 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B82] The Cast shadow toggle seems to do nothing · `minor`
 **🔴 Open** · **Found:** 2026-10-31 · **Where:** the Scene panel's Shadows controls
 - Dana: hasn't seen it change anything. Not checked in the code yet.
-
-### [B83] Shore foam covered wide flat shallows as a solid sheet · `wrong but workable`
-**✅ Fixed:** 2026-11-01 · **Found:** 2026-10-31 · **Where:** `foamBreakup`, `chunkWater.frag.glsl`
-- Dana (screenshots): first three hard stripes, then wide pale sheets on gentle shores.
-- Cause: the foam zone was set by depth, so on a flat beach shallow water spans a wide area and all of it foamed; the breakup noise was wider than a surf band, so each band drew solid.
-- Fixed: the foam's reach is measured from the shore (depth over the seabed's slope, capped at 6 m), and its pattern is a soft lace of warped Voronoi cell edges (`foamBreakup`).
-
-### [B85] A duplicate shader constant blanked the planet · `blocks work`
-**✅ Fixed:** 2026-11-01 · **Found:** 2026-11-01 · **Where:** `shaders/water/oceanWaves.glsl`, new `app/scripts/checkShaders.mjs`
-- Dana: the planet's surface vanished after a foam edit.
-- Cause, measured: a new constant reused a name already in the file (`FOAM_PATCH_SCALE`), a compile error in the file both the planet and the water include. The type check can't see inside shader text.
-- Fixed at the root: `scripts/checkShaders.mjs` compiles every material with Khronos's glslangValidator, using three.js's own header, and runs after every shader edit.
-
-### [B86] Rivers ignored the terrain's valleys · `wrong but workable`
-**✅ Fixed:** 2026-11-01 · **Found:** 2026-11-01 · **Where:** `buildRiverTree`, `RIVER_GROWTH_RANDOMNESS`
-- Dana: the river lines don't line up with the land.
-- Cause, measured: growth randomness added up along each path, so drawn rivers sat barely lower than a random spot (rank 0.458 against 0.486). Each node's height was also read at its cell's center, not where it was drawn, so about 8% of sea ends landed on land.
-- Fixed: randomness cut from 0.02 to 0.001, and heights read at the drawn position. Sea ends on land fell to 0%.
-
-### [B87] Every basin flooded into a lake · `wrong but workable`
-**✅ Fixed:** 2026-11-01 · **Found:** 2026-11-01 · **Where:** `balanceLakes`, `rivers/riverClimate.ts`
-- Dana: far too many lakes, and too large.
-- Cause: noise basins have no outlets, so filling each to its rim drowned them: 527 lakes, the largest about 1.25M km².
-- Fixed: a lake settles where evaporation from its surface meets what flows in, and a basin with a small catchment sinks into the ground (`RIVER_MIN_LAKE_CATCHMENT`). See `[S54]`.
-
-### [B88] A climate slider rebuilt the whole river tree · `slows work`
-**✅ Fixed:** 2026-11-01 · **Found:** 2026-11-01 · **Where:** `rivers/riverControls.ts`, `applyClimate`
-- Dana: a slider must only update the delta.
-- Cause: each step regrew the tree (1 to 2.7 s) and the worker ran every queued step in order.
-- Fixed: the worker keeps the tree and reruns only the climate's part, in reused arrays, and only the newest value is ever sent. About 120 ms a step before erosion joined it. A full delta, touching only the lakes that changed, isn't built.
-
-### [B89] River valleys read as scratches on noise · `wrong but workable`
-**✅ Fixed:** 2026-11-01 · **Found:** 2026-11-01 · **Where:** new `rivers/streamPower.ts`, `rivers/valleyMap.ts`
-- Dana: the land doesn't look water eroded; it should resemble fjords, not blobs laid on noise.
-- Cause: the noise was final and water came after. Narrow cuts changed only 3 to 13% of the map, and the land around them never drained to the rivers.
-- Fixed: the land is now computed from the river tree by the stream power law. See `[S55]`.
 
 ### [B90] Roughness broke rivers into dashes · `wrong but workable`
 **🟡 Fix built, Dana's check pending** · **Found:** 2026-11-01 · **Where:** `shaders/heightmap/heightmap.frag.glsl`
@@ -744,17 +652,6 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Dana: every round looked worse; floods, dry trenches, tubes, vanishing water, straight lines and ragged edges kept returning.
 - Cause, measured: a debug view of shown ground minus river level put tributaries far below the ground and main rivers far above it. The noise was never shaped by water, and the rivers were a decal cut into it.
 - Fix so far (2026-11-03): the land and lakes now come from the erosion (stream power, the erosion filter, lakes on the eroded ground), and the old network was removed. Rivers are redone separately (B109).
-
-### [B95] Rivers ran along the grid's rows · `wrong but workable`
-**✅ Fixed:** 2026-11-02 · **Found:** 2026-11-02 · **Where:** new `rivers/riverGraph.ts`
-- Dana: rivers completely straight, side by side.
-- Cause: each node's neighbors came from a row pattern with eight directions (Derzapf: "parallel rivers would emerge").
-- Fixed: neighbors from a Delaunay triangulation of the nodes (Cordonnier et al. 2016, 4.1), built once when the worker starts. Measured: 23.6% of river steps on the old eight directions, against 22% for even spread.
-
-### [B96] River levels were invented, not taken from the terrain · `wrong but workable`
-**✅ Fixed:** 2026-11-02 · **Found:** 2026-11-02 · **Where:** `levelsFromTerrain` in `rivers/valleyMap.ts`
-- Cause, measured: `erodeTerrain`'s stream power profile replaced the levels, stretched to the noise's tallest point, so tributaries sat above the ground and main rivers below it.
-- Fixed: each level is the shown coarse height, noise mixed with eroded land by Erosion, lowered wherever it would climb (Peytavie 5.1; Plate-Local). Main rivers matched the ground in the debug view.
 
 ### [B97] Tiny islands inside river channels · `wrong but workable`
 **🔴 Open** · **Found:** 2026-11-02 · **Where:** `riverEdgeDistance` in `shaders/heightmap/heightmap.frag.glsl`
@@ -798,75 +695,11 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Now: rivers drawn from 256 nodes of drainage area, and basins grown by Génevaux's priority rule (5). Measured: 146 drawn systems reach the sea, the largest basin 9,768 nodes.
 - Next: the threshold, ζ and the branching odds become sliders, since the papers make them user settings.
 
-### [B105] The type check checked nothing · `slows work`
-**✅ Fixed:** 2026-11-02 · **Found:** 2026-11-02 · **Where:** the check command
-- Cause: the root `tsconfig.json` only points to other configs, so `npx tsc --noEmit -p .` had no files.
-- Fixed: check with `npx tsc --noEmit -p tsconfig.app.json`. It found three real errors from that day's wiring.
-
-### [B106] The water map was applied upside down · `breaks things`
-**✅ Fixed:** 2026-11-03 · **Found:** 2026-11-03 · **Where:** `rivers/drainage.worker.ts`, `setPlanetWaterMap` in `map/heightmap.ts`
-- Dana: with erosion on, the land shifted from where it should be; lakes sat where there were no basins.
-- Cause, measured (99% of land pulled to sea level, land being 10.5% of the planet): the readback's rows run north first, the bake's uv south first, so every point read its mirror's water.
-- Fixed: the worker writes the map's rows south first.
-
-### [B107] The erosion filter wiped out or crumpled the land · `breaks things`
-**✅ Fixed:** 2026-11-03 · **Found:** 2026-11-03 · **Where:** `erodedSurface` in `shaders/heightmap/heightmap.frag.glsl`
-- Dana: "insane, not like erosion"; later the land disappeared.
-- Cause: the filter was fed the bumpy detailed terrain (Rune: "a chaotic mess"), with his lowering offset, and later with gully depths tied to a 109 km scale far deeper than the relief.
-- Fixed: the filter reads the smooth coarse eroded ground (as Estqes and Bevy feed it a smooth base), with no lowering, in his demo's proportions; its Shape sliders keep to Bevy's ranges.
-
-### [B108] Lakes in every dip, even with erosion off · `wrong but workable`
-**✅ Fixed:** 2026-11-03 · **Found:** 2026-11-03 · **Where:** `rivers/drainage.worker.ts`
-- Dana: too many lakes, with jagged edges, and water on load with erosion off.
-- Cause: the pit fill filled every basin to its brim whatever the climate, and the lake mask was cut at 0.5 on 18 km cells.
-- Fixed: Fill-Spill-Merge with the climate's budget on the eroded ground (lakes drain as erosion carves their rims), water drawn per point where the lake level stands above the ground, lakes and rivers following the Climate's liquid rather than Ocean. Measured: lakes fell from 21,416 to 5,845 cells at 450 mm of rain.
-
 ### [B109] Rivers zigzag, run straight and break apart · `wrong but workable`
 **🔴 Open, drawing off** · **Found:** 2026-11-03 · **Where:** `extractRiverNodes` in `rivers/drainage.worker.ts`, `DRAW_RIVERS` in `heightmap.frag.glsl`
 - Dana: rivers look very bad up close and from afar, and don't branch.
 - Cause, from the code and the sources: a node at every 18 km cell on eight directions (B95's straight rivers again), where Peytavie's method is for 1 to 30 m cells and puts nodes only at confluences; drainage split many ways (Schott) but the network follows one steepest neighbor, so rivers stop; every channel at least a bake texel wide, with a level from the coarse ground.
 - Next: research how to draw rivers that look good from afar, combining the earlier river system with the erosion (ROADMAP handover).
-
-### [B113] Drawn squares left old patches on screen · `breaks things`
-**✅ Fixed 2026-11-04** · **Where:** `planet/planetPatches.ts`, `voxel/chunkPatches.ts`, `voxel/ChunkPatchRenderer.ts`
-- Dana: smooth sheets and rough ground cutting through each other, erosion missing on parts of the chunk.
-- Cause, measured: the patch lookup assumed the cube face's fixed grid, and a drawn square doesn't sit on it. After a zoom, 130 patches were drawn for 22 needed, 114 of them leftovers the lookup couldn't find, covering 27.5% of the chunk twice. Leftovers also never re-baked.
-- Fix: patches are looked up in their own square's frame (`LeafFrame`). Result: 0 leftovers, 0% overlap, on 507 km and 2,740 km squares.
-
-### [B114] An unused chunk erosion run blocked the page · `breaks things`
-**✅ Fixed 2026-11-04** · **Where:** `erosion/erosionControls.ts`
-- Cause, measured: the run repeated after every change and blocked the page for 0.1 s at 100,000 years and 0.8 to 1.8 s at 500,000 to 1,000,000, though only the voxel style draws it.
-- Fix: it runs only in voxel style. Result: no stalls on the same test.
-
-### [B115] A slider change drew the chunk twice · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `map/heightmap.ts`, `voxel/ChunkPatchRenderer.ts`, `voxel/LandChunkCanvas.tsx`
-- Cause, measured: patches baked on the preview map, then again on the full map, and water and shadows could read the full map while its bands were still baking.
-- Fix: a changed patch keeps its old image until the full map is ready, and water and shadows read only the finished map. Result: 52 bakes instead of 104; the mixed look went from about 840 ms to 160 ms. Selection speed didn't change (about 720 ms).
-
-### [B116] Water flickered into blocks when zooming or panning · `breaks things`
-**✅ Fixed 2026-11-04** · **Where:** `scene/controls.ts` (`keepAboveFlatGround`)
-- Cause, confirmed by test: the near plane stayed at 0.1, leaving depth precision of 3 to 11 km at normal views, too coarse to separate shallow water from the ground. At one camera, raising only the near plane turned a jagged shore clean.
-- Fix: the near plane follows the distance to the chunk's bounds and a share of the height above ground (`NEAR_SHARE_OF_ALTITUDE`, tunable). Precision is under 1 m at the tested distances. Very low views over water aren't checked.
-
-### [B117] Distant patches were over-split · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `voxel/chunkPatches.ts`
-- Cause, measured: distance was measured to the chunk's whole height range, overstating patch size by a median of 14 times up close.
-- Fix: distance to each patch's own ground range. Result on a repeated zoom: 46 patches instead of 67, 92 bakes instead of 120, 40 MB instead of 51, same coarsest mesh cell.
-
-### [B118] Selection mode problems · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `voxel/areaSelect.ts`, `scene/areaOutline.ts`, `planet/patch.ts`
-- Selection stayed on after a drag; no way to cancel; a new square could open with the camera inside it; the outline showed on load; squares near a face edge jumped away from the cursor; on very small squares 216 of 2,200 patch edges had wrong stitch flags, because the neighbor probe was larger than the patch.
-- Fixed in turn. Esc during an active drag is unverified by test.
-
-### [B119] Saves lost the erosion settings · `breaks things`
-**✅ Fixed 2026-11-04** · **Where:** `projectSettings/saveProject.ts`, `erosion/erosionControls.ts`
-- Duration, Strength and the chosen square were stored only with a run's result, so autosave erased them while Erosion was off. The four gully sliders were never saved.
-- Fix: saved from the panel's settings, with the gully sliders and Size (km) restored on load.
-
-### [B120] Erosion appeared in two steps, and lakes showed with it off · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `rivers/drainageControls.ts`
-- The gully filter landed on uncarved land, then the carved map replaced it about a second later. Lakes were calculated and drawn with Erosion off.
-- Fix: the filter is held and applied with the carved map, one change at about 1.6 s. Lake levels are cleared while there is no carving.
 
 ### [B121] Steep walls and folds from the erosion filter · `wrong but workable`
 **🔴 Open** · **Found:** 2026-11-04 · **Where:** `erodedSurface` in `heightmap.frag.glsl`
@@ -878,97 +711,6 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Dana: a line where granular texture begins, and Roughness seems slow to load.
 - Measured: tinting patches by meters per sample shows the grain stops exactly on a patch edge where that spacing doubles. Texture size alone doesn't show it, since same-size patches at different depths have different spacing. Ruled out: `erosionMix`, one value across the planet. The slow loading fits grain arriving as patches re-bake; not timed.
 - Agreed fix: draw the grain per pixel in `chunk.frag.glsl`, faded by its size on screen (Quilez's band-limiting), so no bake boundary can show. Measure the frame cost first.
-
-### [B123] Hairlines between land and water walls · `minor`
-**✅ Fixed 2026-11-04** · **Found:** 2026-11-04 · **Where:** `voxel/chunkWater.ts`
-- Dana: white dashed lines on the chunk's side. Cause, measured: the water wall stood slightly outside the land wall, so from an angle their cut-off points missed each other on one side of a water column. With the offset removed, the lines went, from the view tested.
-- The fix: the water wall is in the land wall's plane. The stripes where the edge's ground is under the sea are true to the data, and Dana chose to leave them.
-
-### [B125] A drawn square didn't land under the cursor · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `pickPointAt` in `scene/SceneCanvas.tsx`
-- Dana: the square doesn't show where the mouse presses. The press picked on the bare sphere while the outline is drawn on a higher one, the radius plus the highest terrain, so they separated away from straight below the camera. From the code; the earlier gap numbers were invalid.
-- The fix: the press picks on the outline's own sphere. Dana's check: "its fine i think".
-
-### [B126] Walk mode went under lakes · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `scene/walkMode.ts`, `voxel/LandChunkCanvas.tsx`
-- Dana: walk mode took her underwater again. The water guard knew only the sea's height, never the lake under the walker.
-- The fix: the guard asks for the water height at each point, the sea or a lake. Measured: dropped on a lake, the walker moved 78 units to the shore; walking at a lake for 5 s, 0 of 100 frames were on water.
-
-### [B127] The chunk missed the planet's large lakes · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `floodPlanetLakes` in `rivers/chunkLakes.worker.ts`
-- Dana: lakes on the planet were missing from the chunk. Measured: a lake covering 79% of the square drew on 1.8%. Its rim lies outside the square, so the chunk's own solve, with the cut sides as drains, emptied it.
-- The fix: the planet's lakes flood over the chunk's own ground at their level, and the chunk's small dips are added. The same square now shows lake on 79%.
-
-### [B128] No haze at walking height · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `applyHaze` in `shaders/atmosphere/haze.glsl`
-- Dana: barely any haze, none at the horizon even at full strength. From the code: the haze thinned over a fixed 1.2 units, and the ground sits hundreds of units up, so at a measured eye height of 299 it was multiplied by about e^-249.
-- The fix: heights from the sea's height, thinning over a share of the terrain's height. Seen in walk mode; not measured.
-
-### [B129] Stripes and getting stuck in walk mode · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `update` in `scene/walkMode.ts`
-- Dana: stripes and feeling stuck in the ground when walking fast over bumps with click-and-hold. Measured from her own walk: the eye's height smoothing lagged uphill and sank to its 0.5 m floor, which only checked the point under the eye, so the ground just ahead stood up to 0.65 m above the eye and the camera sat inside the slope.
-- Ruled out first: holes between patches (coverage 100% every frame), coarse temporary bakes, keyboard tilting.
-- The fix: the eye rises with the ground at once and eases only going down, standing above the highest ground within 1 m (`GROUND_PROBE_METERS`). Measured: 1.85 to 3.9 m above the ground, 0 frames inside a slope.
-
-### [B130] Water hid the sky when dragging the chunk view down · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `waterHeightAt` and `keepAboveFlatGround` in `voxel/LandChunkCanvas.tsx`
-- Dana: dragging down made a light blue slab take out the sky. Measured: the orbit camera sat 16 units under a lake's surface; hiding the water sheet brought the sky back. The orbit view kept the camera above the ground only.
-- The fix: the orbit camera stays above the ground or the water there, whichever is higher. Measured: placed under the lake, it was pushed to just above it.
-
-### [B131] Land wall broke off at the shore · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `chunk.frag.glsl`, `chunkWaterWall.frag.glsl`, `voxel/chunkWater.ts`
-- Dana: a mismatch in the land wall's shape at the shore. A whole column was drawn as water from the base up wherever the edge lay under water, so the land wall stopped dead at the shoreline instead of continuing as the seabed.
-- The fix: the true cross-section (`[S77]`). The land wall always runs from the base to the ground; water fills only from the ground to its surface, drawn just behind the land wall where they overlap.
-
-### [B132] Planet lakes spread over the sea floor · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `floodPlanetLakes` in `rivers/chunkLakes.worker.ts`
-- From the code: the fill spread a lake to any lower neighbor, and nothing stopped it at the sea. The fix: the sea stops it, as it stops the chunk's own lakes. Measured after: 0 lake cells over the sea floor. The "13%" quoted before the fix was measured against the sea including the tide, so it isn't valid evidence.
-
-### [B133] Side walls and top disagree on where the coast meets the edge · `minor`
-**✅ Fixed 2026-11-05** · **Where:** the walls against the drawn land
-- The base map and the drawn land agree within 0.03 units on all four sides (measured), so the two-maps theory was wrong. The mismatch came from the coarse patches near the edge and from planet lakes standing without a rim (`[B134]`, `[B142]`).
-
-### [B134] Water walls rise too high · `wrong but workable`
-**✅ Fixed 2026-11-05** · **Where:** `floodPlanetLakes` and `spillHeights` in `rivers/chunkLakes.worker.ts`, the water shaders
-- A planet lake's level was flooded over the chunk's finer ground with no rim check, so it stood as a cliff of water beside lower ground: 480 edges, 45 m tall, on one square. Each cell's water is now capped at its spill height (Priority-Flood from the sea, Barnes et al. 2014): 0 cliffs.
-- Also: lakes no longer take the tide (`LAKE_TIDE_BOOST` 0, it moved a big lake 30 m); the sea shows only where its spill height lets it reach.
-
-### [B135] Walk mode ran at 40 fps · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `sampleHeight` in `voxel/ChunkPatchRenderer.ts`
-- Five synchronous GPU reads a frame for the eye's height cost 21.7 of 24.6 ms. Each patch's heights are now copied back once without stalling and read on the CPU: 16.7 ms, 0 stalls.
-
-### [B136] Black hexagon in walk mode's sky · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `shaders/atmosphere/skyDome.vert.glsl`
-- The dome at 90% of the far plane, with walk mode's tiny near plane, rounded past the far plane and lost whole facets. The sky is drawn at the far plane (`xyww`, LearnOpenGL "Cubemaps"): 95 of 95 black frames to 0.
-
-### [B137] Cut walls streaked through far hills · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `chunk.frag.glsl`
-- From inside the chunk a cut side's wall stands behind the ground and z-fought through it at distance. Walls now draw only when the camera is outside their side: 153 marked pixels to the 21 of the surface's own grain.
-
-### [B138] Walking under a lake's edge · `wrong but workable`
-**✅ Fixed 2026-11-04** · **Where:** `drawnLevelAt` in `voxel/chunkLakes.ts`
-- The water sheet reaches a cell past each lake; walk mode read only the cell under the eye, so 43 cells drew water it didn't know about, up to 127 m deep. It now reads the sheet's own reach: 0 cells.
-
-### [B139] The chunk's coarse ground copy was kilometers off · `blocks work`
-**✅ Fixed 2026-11-05** · **Where:** `ChunkLakes.ground`, `currentGround` in `voxel/LandChunkCanvas.tsx`
-- The 257-sample grid differed from the drawn ground by 7.75 km typically, up to 61 km, so patch detail near the walker stayed coarse (4 km pieces), the orbit camera sank into hills and map jumps landed in lakes. Detail selection, the cameras, picking and the shore search now use the preview map (64 m typical). The grid still sets the height scale.
-
-### [B140] The orbit camera sliced the chunk open beside its edge · `wrong but workable`
-**✅ Fixed 2026-11-05** · **Where:** `keepAboveFlatGround` in `scene/controls.ts`
-- Outside the square the height above ground counted from zero, so the near plane reached 5.5 km with the edge 4.6 km away. Beside the chunk only its bounds now set the near plane.
-
-### [B141] Map jumps put the eye inside new ground · `wrong but workable`
-**✅ Fixed 2026-11-05** · **Where:** `settleEye`, `teleport` and `placeEye` in `scene/walkMode.ts`
-- The eye was set before the frame's patches swapped in, so a finer patch could leave it 80 m inside. It is placed again after the swap, eases both ways with a 0.5 m floor, and a jump glides there (the fly-in's ease, arcing as Cesium's flyTo does). 0 frames below ground in 6 jumps.
-
-### [B142] Cracks between patches of different detail · `wrong but workable`
-**✅ Fixed 2026-11-05** · **Where:** the chunk pass in `heightmap.frag.glsl`, `chunk.vert.glsl`, `morphRange` in `voxel/chunkPatches.ts`
-- Neighbors one level apart computed different heights at the same spot (up to 3.5 m), because each faded detail by its own sample count; skirts showed through as stripes. Detail now fades by mesh spacing, and each patch blends into its coarser level over the last 30% of its range (geometry clipmaps' transition regions, timed as CDLOD's morph). Seam gap: 0.01 m at most.
-
-### [B143] The crack fix flattened the eroded land · `wrong but workable`
-**✅ Fixed 2026-11-05** · **Where:** `planetDetail` in `heightmap.frag.glsl`
-- With detail fading by mesh spacing, patches coarser than the base map gave octaves a negative weight and subtracted the base map's own shape (up to 1.6 km). Weights no longer go below zero.
-- ⚠️ Detail finer than one mesh cell is gone, so close ground is coarser than before. Restoring it for shading per patch showed borders between patches (reverted); per-pixel band-limited grain (Quilez) is the planned way.
 
 ### [B144] 74 km jumps at fixed points while walking · `minor`
 **🔴 Open** · **Found:** 2026-11-05
@@ -982,11 +724,6 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 **🟡 Built, not confirmed** · **Found:** 2026-11-03 · **Where:** the chunk's water (`voxel/chunkWater.ts`, `shaders/water/chunkWater.frag.glsl`), not yet measured
 - Dana: on the chunk the water shows straight light bands meeting at sharp corners, and a hard, straight edge where it meets the land.
 - The surf now reads the seabed with central differences instead of a one-sided slope (2026-11-04). The cause is inferred and the result is unconfirmed by eye.
-
-### [B111] The chunk looks flat and low resolution · `wrong but workable`
-**✅ Fixed 2026-11-03** · **Found:** 2026-11-03 · **Where:** the chunk's height, not yet measured
-- Dana: the chunk is very low res and much flatter than before the erosion round; smooth blobs, little detail.
-- Fixed by actual heights with a proportion cap and a selectable real-size area (`[S72]`).
 
 ### [B112] The erosion's gullies pinch into stars at points · `wrong but workable`
 **🔴 Open, cause not found** · **Found:** 2026-11-03 · **Where:** `erodedSurface` in `heightmap.frag.glsl`, the carving from `rivers/planetDrainage.ts`
@@ -1002,11 +739,6 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B68] The shoreline is far too straight up close · `wrong but workable`
 **🔴 Open** · **Found:** 2026-10-27 · **Where:** `shoreFade` in `shaders/heightmap/heightmap.frag.glsl`
 - Cause from the code: Roughness fades to nothing near sea level (so the coastline never moves, a 2026-10 decision), leaving a smooth slope that meets the water in a near-straight line. Fix not chosen; needs a sourced method for coastline detail that doesn't make new islands or ponds.
-
-### [B69] A hard color line where the land meets the water · `wrong but workable`
-**✅ Fixed** · **Found:** 2026-10-27 · **Where:** `landRampFloor` in `planet/seaLevel.ts`
-- Dana (screenshot): the land's color ramp stopped at the waterline, so the shore showed a sharp color edge.
-- Fixed by the land ramp floor, which starts the ramp at the depth light reaches, so land colors continue through the shallows. Checked in the code 2026-10-31; Dana saw no line in testing.
 
 ### [B55] Lighting seams and a straight cliff on the land chunk · `wrong but workable`
 **🔴 Open, cliff seen again 2026-10-27** · **Opened:** 2026-10-26 · **Found:** 2026-10-26 · **Where:** `shaders/chunk.frag.glsl`, `voxel/ChunkPatchRenderer.ts`
@@ -1243,6 +975,308 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 **Cause**
 - One value meaning two things. `null` means both "no stop is fading out on delete" and "this row is base", so base always matches the fade-out state and stays fully transparent. First blamed on a stale browser tab, which was wrong.
 
+<details>
+<summary>✅ <b>Fixed (53)</b></summary>
+
+### [B62] Every slider lags · `wrong but workable`
+**✅ Fixed 2026-10-26, Dana: "good enough"** · **Where:** `scene/SceneCanvas.tsx`, `map/heightmap.ts`, `planet/planetPatchMesh.ts`, `planet/PlanetPatchRenderer.ts`
+
+**What happens**
+- Dana, 2026-10-26: performance is bad and every slider lags. Not yet known whether it predates the water work.
+- Suspects, unconfirmed: every shown patch re-bakes on each change at Resolution 8192; every frame, every planet patch rebuilds its color ramp arrays (`applySharedUniforms`, now two ramps); the sea level slider used to re-bake everything (removed with option B).
+- Measured with `TEMP perf` logs: the whole-globe readback (`getElevationData`, 1024×512, synchronous) took 250 to 265 ms per slider tick, frames froze for 700 to 975 ms, and the per-frame ramp rebuild cost 4 to 8 ms.
+- The cause repeated a problem already fixed for the chunk in `[B22]`. Fixed the same way: the planet's stats come from the GPU histogram (`getRegionHistogramAsync`, area-weighted for the globe), read asynchronously with a request ID, 150 ms after a slider pauses.
+- Rule added to `.claude/CLAUDE.md`: reuse this repo's performance fixes before adding per-tick or per-frame work.
+- 📌 Not checked: whether the steady 55 ms frames while orbiting go away with Auto detail on. The `TEMP perf` logs are removed.
+
+### [B56] The land chunk can't zoom in past 10 km, so its edges always show · `wrong but workable`
+**✅ Fixed 2026-10-26** (Dana confirmed) · **Found:** 2026-10-26 · **Where:** `scene/Gumball.tsx`, `scene/controls.ts`, `voxel/LandChunkCanvas.tsx`, `voxel/ChunkPatchRenderer.ts`
+
+**What happened**
+- Dana: however far she zooms in, the chunk's edges and walls stay in view (screenshot, zoom slider at its maximum).
+- Retest of the second fix (2026-10-26): still there, and zooming past a certain point does nothing (screenshot, slider near its top, front wall in view).
+
+**Cause of the failed retest (from the code, not yet confirmed on screen)**
+- The zoom slider (`handleZoomInput`) moves the camera toward the orbit target without moving the target to the ground. Reset puts that target at (0, 0, 0), but the ground there is above 0 (`groundHeightAt` is never below 0), so the target is buried.
+- Zooming toward a buried point drives the camera into the terrain, `keepAboveFlatGround` lifts it back out each frame, and it stalls where the line enters the chunk, in front of its wall.
+- Confirmed by a console log (2026-10-26): after Reset the pivot sat at 0 with the ground at 0.72. The slider and Reset now move it to the ground (`pivotToGround`), but Dana's retest still stalls with the pivot on the ground, so a second cause remains, under investigation.
+- Also seen in the log: a pivot set from an off-center cursor sits on the view line, up to 1.3 units above the ground, not on it.
+- Second log (2026-10-26): zoom does keep going (the camera reached 145 m from the pivot, mid-chunk), so the stripes are not the chunk's outer walls. They are inner patch skirts, showing because the patches in front of the camera were not drawn.
+- 📚 Cause: three.js culls each mesh by bounds computed from its CPU positions. Chunk patches are built flat and lifted in the shader, so up close the near patches looked off screen and were skipped.
+- Fix (Dana confirmed): each patch's bounds now cover its real height range, the same box used to choose detail (`fitBounds` in `voxel/ChunkPatchRenderer.ts`, refit when the max height changes). The planet's patches are lifted the same way and may share this; to check after the chunk.
+
+**Cause (from the code)**
+- The chunk's zoom uses the plain percent rule (`levelToDistance` without a `surface`): 40 x 100 / 400 = 10 units, 10 km from the center of a 16 km chunk. The planet got a height-above-ground zoom in `[B51]`; the chunk never did. The orbit also always zooms toward the chunk's center.
+
+**Fix**
+- First try (measured from a pivot under the terrain, stopping above the highest peak) failed Dana's test: the zoom stopped high and the walls stayed in view.
+- 📚 Now Cesium's convention (`minimumPickingTerrainHeight`, `enableCollisionDetection`): a CPU copy of the chunk's heights (`groundHeightAt`, `raycastGround` in `voxel/chunkGround.ts`); before a drag or wheel zoom the pivot moves to the ground under the cursor, and the camera stays `MIN_CAMERA_ALTITUDE` of the chunk's size above the ground under it (`keepAboveFlatGround`).
+- Map-style navigation: `zoomToCursor` with `screenSpacePanning = false`, which keeps the orbit target on the ground plane (checked in three.js r185's OrbitControls source; with screen-space panning, zoom-to-cursor pulls the target off the ground).
+
+### [B66] A regular stripe, ridge or knit pattern on the ground up close · `wrong but workable`
+**✅ Fixed:** 2026-10-28, after three wrong fixes · **Found:** 2026-10-27 · **Where:** the land chunk's bake, `map/heightmap.ts` (`ensureChunkBase`), `shaders/heightmap/heightmap.frag.glsl` (`CHUNK_PATCH_PASS`)
+
+**What happened**
+- Dana, 2026-10-27: close to the ground on the land chunk (walk mode, low orbit), the terrain showed a very regular pattern: rows of stripes, square dimples, a fine knit, and later hard parallel ridges with stair-stepped edges.
+- It changed look with every noise type and setting but never went away, and it was clearest on flat ground near the water and on snow.
+
+![Before: walk mode on the land chunk, the ground covered in long, evenly spaced parallel stripes.](screenshots/2026-10-27-ground-stripes-before.png)
+*Before, 2026-10-27: parallel stripes up close.*
+
+**Cause**
+- The chunk computed every height as a point on the whole planet, a sphere of radius 1 scaled to 6000 km. A 32-bit float there only tells points apart about every 0.3 to 0.6 m, so the ground was really computed on a grid of about 0.6 m while being drawn every 12 cm.
+- Measured: at 12 cm spacing, 52 of 128 neighboring heights came out exactly identical, which noise can only do when the positions given to it are identical. Any sharp feature then became a staircase of 0.6 m steps, and the lighting turned the steps into stripes.
+
+![Midway: the same kind of ground after the smoothing pass, the ridges still drawn as blurry diagonal staircases.](screenshots/2026-10-28-ground-staircase-ridges.png)
+*Midway, 2026-10-28: the lines were gone, but the ridges were still a low-resolution staircase.*
+
+**Fix (Dana's approach)**
+- The land chunk gets its own height map: the whole chunk is baked once from the planet's noise, height only, 4096 by 4096 (about 4 m apart on a 16 km chunk, about 64 MB).
+- Every close-up patch resamples that map with a cubic B-spline instead of recomputing the noise, so ridges stay smooth at any zoom. The lookup is measured from the chunk's center, so it keeps full precision at any depth.
+- Detail finer than the map comes from Roughness only, computed in the chunk's own small numbers, with each octave counted once (the share the map already holds is left out).
+- 📚 Upsample the coarser level and add detail: geometry clipmaps (Losasso and Hoppe 2004) and Proland (Bruneton and Neyret 2008).
+- Tradeoff: the noise layers' own shapes are only as fine as the map; finer texture is Roughness. ⚠️ A layer change re-bakes the whole 4096 map, which may pause for a moment.
+- Follow-up (2026-10-28): the pattern still showed under the water, because the water and the shadows read a separate, older 1025 bake. Both now read the chunk's 4096 map (`getChunkBaseTexture`, height in R and G, about 134 MB), so all of the chunk's terrain comes from one smooth source.
+
+![After: walk mode on the same chunk, smooth natural slopes down to the water, no stripes or ridges.](screenshots/2026-10-28-ground-smooth-after.png)
+*After, 2026-10-28: smooth slopes, no pattern.*
+
+**What was tried first and did not fix it**
+1. Changes to the extra fine octaves (own seeds, a small warp, rotated lattices) and to their fade limits, each on a theory and none measured. Removed.
+2. Measuring only the octaves finer than about 180 m from the chunk's center. Kept, the base map's own bake uses it, but the larger octaves still rounded.
+3. Smooth Voronoi (Quilez) on those octaves, then a 1 m Gaussian blur over every patch. Both only softened the staircase. Removed.
+- Ruled out by test along the way: shadows, Terrace, Jitter alone, patch borders, low-precision storage, the sample grid itself.
+- The lesson is now a working rule (`.claude/CLAUDE.md`, "How to fix bugs"): check a proposed mechanism against how established tools work before inventing one, and build only on a measured cause.
+
+### [B70] Atmosphere changes were never autosaved · `wrong but workable`
+**✅ Fixed:** 2026-10-28 · **Found:** 2026-10-28 · **Where:** `projectSettings/saveProject.ts`
+- Dana: a run of moon changes was lost on reload. The autosave fires 3 s after a change on its trigger list, and the list left out the atmosphere (sky, haze, clouds, wind, moons), Roughness and Auto detail, so they were only written when something else changed.
+- Fixed: all three are on the list now.
+
+### [B73] Walk mode's eye sank into the ground after a sudden rise · `wrong but workable`
+**✅ Fixed:** 2026-10-28 · **Found:** 2026-10-28 · **Where:** `scene/walkMode.ts`
+- Dana: at high walk speed, walking uphill clipped into the hill.
+- Cause, measured: the eye height eases toward the ground at a fixed rate, so any fast rise left it under the ground. The log showed 19.15 m below after a 20.8 m shore move, catching up over about 12 frames.
+- Fixed: the eye never goes below the ground (or the sea) plus 0.5 m; the smoothing still eases it down. Not yet retested by Dana.
+
+### [B84] Clarity recolors the land, not just the water · `wrong but workable`
+**✅ Fixed:** 2026-11-01 · **Found:** 2026-11-01 · **Where:** `landRampFloor` in `planet/seaLevel.ts`
+- Dana (screenshots at low and high Clarity): the mountains change color, read as a lighting change, while the water itself barely changes.
+- Cause: the land color ramp started at the depth light reaches, which Clarity set, so moving Clarity re-stretched the whole land ramp.
+- Fixed: the ramp uses a fixed depth share. Clarity became meters, 1 to 200 on a log slider, turned into a share by `clarityDepthShare`, so it means the same in both views.
+
+### [B83] Shore foam covered wide flat shallows as a solid sheet · `wrong but workable`
+**✅ Fixed:** 2026-11-01 · **Found:** 2026-10-31 · **Where:** `foamBreakup`, `chunkWater.frag.glsl`
+- Dana (screenshots): first three hard stripes, then wide pale sheets on gentle shores.
+- Cause: the foam zone was set by depth, so on a flat beach shallow water spans a wide area and all of it foamed; the breakup noise was wider than a surf band, so each band drew solid.
+- Fixed: the foam's reach is measured from the shore (depth over the seabed's slope, capped at 6 m), and its pattern is a soft lace of warped Voronoi cell edges (`foamBreakup`).
+
+### [B85] A duplicate shader constant blanked the planet · `blocks work`
+**✅ Fixed:** 2026-11-01 · **Found:** 2026-11-01 · **Where:** `shaders/water/oceanWaves.glsl`, new `app/scripts/checkShaders.mjs`
+- Dana: the planet's surface vanished after a foam edit.
+- Cause, measured: a new constant reused a name already in the file (`FOAM_PATCH_SCALE`), a compile error in the file both the planet and the water include. The type check can't see inside shader text.
+- Fixed at the root: `scripts/checkShaders.mjs` compiles every material with Khronos's glslangValidator, using three.js's own header, and runs after every shader edit.
+
+### [B86] Rivers ignored the terrain's valleys · `wrong but workable`
+**✅ Fixed:** 2026-11-01 · **Found:** 2026-11-01 · **Where:** `buildRiverTree`, `RIVER_GROWTH_RANDOMNESS`
+- Dana: the river lines don't line up with the land.
+- Cause, measured: growth randomness added up along each path, so drawn rivers sat barely lower than a random spot (rank 0.458 against 0.486). Each node's height was also read at its cell's center, not where it was drawn, so about 8% of sea ends landed on land.
+- Fixed: randomness cut from 0.02 to 0.001, and heights read at the drawn position. Sea ends on land fell to 0%.
+
+### [B87] Every basin flooded into a lake · `wrong but workable`
+**✅ Fixed:** 2026-11-01 · **Found:** 2026-11-01 · **Where:** `balanceLakes`, `rivers/riverClimate.ts`
+- Dana: far too many lakes, and too large.
+- Cause: noise basins have no outlets, so filling each to its rim drowned them: 527 lakes, the largest about 1.25M km².
+- Fixed: a lake settles where evaporation from its surface meets what flows in, and a basin with a small catchment sinks into the ground (`RIVER_MIN_LAKE_CATCHMENT`). See `[S54]`.
+
+### [B88] A climate slider rebuilt the whole river tree · `slows work`
+**✅ Fixed:** 2026-11-01 · **Found:** 2026-11-01 · **Where:** `rivers/riverControls.ts`, `applyClimate`
+- Dana: a slider must only update the delta.
+- Cause: each step regrew the tree (1 to 2.7 s) and the worker ran every queued step in order.
+- Fixed: the worker keeps the tree and reruns only the climate's part, in reused arrays, and only the newest value is ever sent. About 120 ms a step before erosion joined it. A full delta, touching only the lakes that changed, isn't built.
+
+### [B89] River valleys read as scratches on noise · `wrong but workable`
+**✅ Fixed:** 2026-11-01 · **Found:** 2026-11-01 · **Where:** new `rivers/streamPower.ts`, `rivers/valleyMap.ts`
+- Dana: the land doesn't look water eroded; it should resemble fjords, not blobs laid on noise.
+- Cause: the noise was final and water came after. Narrow cuts changed only 3 to 13% of the map, and the land around them never drained to the rivers.
+- Fixed: the land is now computed from the river tree by the stream power law. See `[S55]`.
+
+### [B95] Rivers ran along the grid's rows · `wrong but workable`
+**✅ Fixed:** 2026-11-02 · **Found:** 2026-11-02 · **Where:** new `rivers/riverGraph.ts`
+- Dana: rivers completely straight, side by side.
+- Cause: each node's neighbors came from a row pattern with eight directions (Derzapf: "parallel rivers would emerge").
+- Fixed: neighbors from a Delaunay triangulation of the nodes (Cordonnier et al. 2016, 4.1), built once when the worker starts. Measured: 23.6% of river steps on the old eight directions, against 22% for even spread.
+
+### [B96] River levels were invented, not taken from the terrain · `wrong but workable`
+**✅ Fixed:** 2026-11-02 · **Found:** 2026-11-02 · **Where:** `levelsFromTerrain` in `rivers/valleyMap.ts`
+- Cause, measured: `erodeTerrain`'s stream power profile replaced the levels, stretched to the noise's tallest point, so tributaries sat above the ground and main rivers below it.
+- Fixed: each level is the shown coarse height, noise mixed with eroded land by Erosion, lowered wherever it would climb (Peytavie 5.1; Plate-Local). Main rivers matched the ground in the debug view.
+
+### [B105] The type check checked nothing · `slows work`
+**✅ Fixed:** 2026-11-02 · **Found:** 2026-11-02 · **Where:** the check command
+- Cause: the root `tsconfig.json` only points to other configs, so `npx tsc --noEmit -p .` had no files.
+- Fixed: check with `npx tsc --noEmit -p tsconfig.app.json`. It found three real errors from that day's wiring.
+
+### [B106] The water map was applied upside down · `breaks things`
+**✅ Fixed:** 2026-11-03 · **Found:** 2026-11-03 · **Where:** `rivers/drainage.worker.ts`, `setPlanetWaterMap` in `map/heightmap.ts`
+- Dana: with erosion on, the land shifted from where it should be; lakes sat where there were no basins.
+- Cause, measured (99% of land pulled to sea level, land being 10.5% of the planet): the readback's rows run north first, the bake's uv south first, so every point read its mirror's water.
+- Fixed: the worker writes the map's rows south first.
+
+### [B107] The erosion filter wiped out or crumpled the land · `breaks things`
+**✅ Fixed:** 2026-11-03 · **Found:** 2026-11-03 · **Where:** `erodedSurface` in `shaders/heightmap/heightmap.frag.glsl`
+- Dana: "insane, not like erosion"; later the land disappeared.
+- Cause: the filter was fed the bumpy detailed terrain (Rune: "a chaotic mess"), with his lowering offset, and later with gully depths tied to a 109 km scale far deeper than the relief.
+- Fixed: the filter reads the smooth coarse eroded ground (as Estqes and Bevy feed it a smooth base), with no lowering, in his demo's proportions; its Shape sliders keep to Bevy's ranges.
+
+### [B108] Lakes in every dip, even with erosion off · `wrong but workable`
+**✅ Fixed:** 2026-11-03 · **Found:** 2026-11-03 · **Where:** `rivers/drainage.worker.ts`
+- Dana: too many lakes, with jagged edges, and water on load with erosion off.
+- Cause: the pit fill filled every basin to its brim whatever the climate, and the lake mask was cut at 0.5 on 18 km cells.
+- Fixed: Fill-Spill-Merge with the climate's budget on the eroded ground (lakes drain as erosion carves their rims), water drawn per point where the lake level stands above the ground, lakes and rivers following the Climate's liquid rather than Ocean.
+
+### [B113] Drawn squares left old patches on screen · `breaks things`
+**✅ Fixed 2026-11-04** · **Where:** `planet/planetPatches.ts`, `voxel/chunkPatches.ts`, `voxel/ChunkPatchRenderer.ts`
+- Dana: smooth sheets and rough ground cutting through each other, erosion missing on parts of the chunk.
+- Cause, measured: the patch lookup assumed the cube face's fixed grid, and a drawn square doesn't sit on it. After a zoom, 130 patches were drawn for 22 needed, 114 of them leftovers the lookup couldn't find, covering 27.5% of the chunk twice. Leftovers also never re-baked.
+- Fix: patches are looked up in their own square's frame (`LeafFrame`). Result: 0 leftovers, 0% overlap, on 507 km and 2,740 km squares.
+
+### [B114] An unused chunk erosion run blocked the page · `breaks things`
+**✅ Fixed 2026-11-04** · **Where:** `erosion/erosionControls.ts`
+- Cause, measured: the run repeated after every change and blocked the page for 0.1 s at 100,000 years and 0.8 to 1.8 s at 500,000 to 1,000,000, though only the voxel style draws it.
+- Fix: it runs only in voxel style. Result: no stalls on the same test.
+
+### [B115] A slider change drew the chunk twice · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `map/heightmap.ts`, `voxel/ChunkPatchRenderer.ts`, `voxel/LandChunkCanvas.tsx`
+- Cause, measured: patches baked on the preview map, then again on the full map, and water and shadows could read the full map while its bands were still baking.
+- Fix: a changed patch keeps its old image until the full map is ready, and water and shadows read only the finished map. Result: 52 bakes instead of 104; the mixed look went from about 840 ms to 160 ms. Selection speed didn't change (about 720 ms).
+
+### [B116] Water flickered into blocks when zooming or panning · `breaks things`
+**✅ Fixed 2026-11-04** · **Where:** `scene/controls.ts` (`keepAboveFlatGround`)
+- Cause, confirmed by test: the near plane stayed at 0.1, leaving depth precision of 3 to 11 km at normal views, too coarse to separate shallow water from the ground. At one camera, raising only the near plane turned a jagged shore clean.
+- Fix: the near plane follows the distance to the chunk's bounds and a share of the height above ground (`NEAR_SHARE_OF_ALTITUDE`, tunable). Precision is under 1 m at the tested distances. Very low views over water aren't checked.
+
+### [B117] Distant patches were over-split · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `voxel/chunkPatches.ts`
+- Cause, measured: distance was measured to the chunk's whole height range, overstating patch size by a median of 14 times up close.
+- Fix: distance to each patch's own ground range. Result on a repeated zoom: 46 patches instead of 67, 92 bakes instead of 120, 40 MB instead of 51, same coarsest mesh cell.
+
+### [B118] Selection mode problems · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `voxel/areaSelect.ts`, `scene/areaOutline.ts`, `planet/patch.ts`
+- Selection stayed on after a drag; no way to cancel; a new square could open with the camera inside it; the outline showed on load; squares near a face edge jumped away from the cursor; on very small squares 216 of 2,200 patch edges had wrong stitch flags, because the neighbor probe was larger than the patch.
+- Fixed in turn. Esc during an active drag is unverified by test.
+
+### [B119] Saves lost the erosion settings · `breaks things`
+**✅ Fixed 2026-11-04** · **Where:** `projectSettings/saveProject.ts`, `erosion/erosionControls.ts`
+- Duration, Strength and the chosen square were stored only with a run's result, so autosave erased them while Erosion was off. The four gully sliders were never saved.
+- Fix: saved from the panel's settings, with the gully sliders and Size (km) restored on load.
+
+### [B120] Erosion appeared in two steps, and lakes showed with it off · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `rivers/drainageControls.ts`
+- The gully filter landed on uncarved land, then the carved map replaced it about a second later. Lakes were calculated and drawn with Erosion off.
+- Fix: the filter is held and applied with the carved map, one change at about 1.6 s. Lake levels are cleared while there is no carving.
+
+### [B123] Hairlines between land and water walls · `minor`
+**✅ Fixed 2026-11-04** · **Found:** 2026-11-04 · **Where:** `voxel/chunkWater.ts`
+- Dana: white dashed lines on the chunk's side. Cause, measured: the water wall stood slightly outside the land wall, so from an angle their cut-off points missed each other on one side of a water column. With the offset removed, the lines went, from the view tested.
+- The fix: the water wall is in the land wall's plane. The stripes where the edge's ground is under the sea are true to the data, and Dana chose to leave them.
+
+### [B125] A drawn square didn't land under the cursor · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `pickPointAt` in `scene/SceneCanvas.tsx`
+- Dana: the square doesn't show where the mouse presses. The press picked on the bare sphere while the outline is drawn on a higher one, the radius plus the highest terrain, so they separated away from straight below the camera. From the code; the earlier gap numbers were invalid.
+- The fix: the press picks on the outline's own sphere. Dana's check: "its fine i think".
+
+### [B126] Walk mode went under lakes · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `scene/walkMode.ts`, `voxel/LandChunkCanvas.tsx`
+- Dana: walk mode took her underwater again. The water guard knew only the sea's height, never the lake under the walker.
+- The fix: the guard asks for the water height at each point, the sea or a lake. Measured: dropped on a lake, the walker moved 78 units to the shore; walking at a lake for 5 s, 0 of 100 frames were on water.
+
+### [B127] The chunk missed the planet's large lakes · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `floodPlanetLakes` in `rivers/chunkLakes.worker.ts`
+- Dana: lakes on the planet were missing from the chunk. Measured: a lake covering 79% of the square drew on 1.8%. Its rim lies outside the square, so the chunk's own solve, with the cut sides as drains, emptied it.
+- The fix: the planet's lakes flood over the chunk's own ground at their level, and the chunk's small dips are added. The same square now shows lake on 79%.
+
+### [B128] No haze at walking height · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `applyHaze` in `shaders/atmosphere/haze.glsl`
+- Dana: barely any haze, none at the horizon even at full strength. From the code: the haze thinned over a fixed 1.2 units, and the ground sits hundreds of units up, so at a measured eye height of 299 it was multiplied by about e^-249.
+- The fix: heights from the sea's height, thinning over a share of the terrain's height. Seen in walk mode; not measured.
+
+### [B129] Stripes and getting stuck in walk mode · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `update` in `scene/walkMode.ts`
+- Dana: stripes and feeling stuck in the ground when walking fast over bumps with click-and-hold. Measured from her own walk: the eye's height smoothing lagged uphill and sank to its 0.5 m floor, which only checked the point under the eye, so the ground just ahead stood up to 0.65 m above the eye and the camera sat inside the slope.
+- Ruled out first: holes between patches (coverage 100% every frame), coarse temporary bakes, keyboard tilting.
+- The fix: the eye rises with the ground at once and eases only going down, standing above the highest ground within 1 m (`GROUND_PROBE_METERS`). Measured: 1.85 to 3.9 m above the ground, 0 frames inside a slope.
+
+### [B130] Water hid the sky when dragging the chunk view down · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `waterHeightAt` and `keepAboveFlatGround` in `voxel/LandChunkCanvas.tsx`
+- Dana: dragging down made a light blue slab take out the sky. Measured: the orbit camera sat 16 units under a lake's surface; hiding the water sheet brought the sky back. The orbit view kept the camera above the ground only.
+- The fix: the orbit camera stays above the ground or the water there, whichever is higher. Measured: placed under the lake, it was pushed to just above it.
+
+### [B131] Land wall broke off at the shore · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `chunk.frag.glsl`, `chunkWaterWall.frag.glsl`, `voxel/chunkWater.ts`
+- Dana: a mismatch in the land wall's shape at the shore. A whole column was drawn as water from the base up wherever the edge lay under water, so the land wall stopped dead at the shoreline instead of continuing as the seabed.
+- The fix: the true cross-section (`[S77]`). The land wall always runs from the base to the ground; water fills only from the ground to its surface, drawn just behind the land wall where they overlap.
+
+### [B132] Planet lakes spread over the sea floor · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `floodPlanetLakes` in `rivers/chunkLakes.worker.ts`
+- From the code: the fill spread a lake to any lower neighbor, and nothing stopped it at the sea. The fix: the sea stops it, as it stops the chunk's own lakes.
+
+### [B133] Side walls and top disagree on where the coast meets the edge · `minor`
+**✅ Fixed 2026-11-05** · **Where:** the walls against the drawn land
+- The base map and the drawn land agree within 0.03 units on all four sides (measured), so the two-maps theory was wrong. The mismatch came from the coarse patches near the edge and from planet lakes standing without a rim (`[B134]`, `[B142]`).
+
+### [B134] Water walls rise too high · `wrong but workable`
+**✅ Fixed 2026-11-05** · **Where:** `floodPlanetLakes` and `spillHeights` in `rivers/chunkLakes.worker.ts`, the water shaders
+- A planet lake's level was flooded over the chunk's finer ground with no rim check, so it stood as a cliff of water beside lower ground: 480 edges, 45 m tall, on one square. Each cell's water is now capped at its spill height (Priority-Flood from the sea, Barnes et al. 2014): 0 cliffs.
+- Also: lakes no longer take the tide (`LAKE_TIDE_BOOST` 0, it moved a big lake 30 m); the sea shows only where its spill height lets it reach.
+
+### [B135] Walk mode ran at 40 fps · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `sampleHeight` in `voxel/ChunkPatchRenderer.ts`
+- Five synchronous GPU reads a frame for the eye's height cost 21.7 of 24.6 ms. Each patch's heights are now copied back once without stalling and read on the CPU: 16.7 ms, 0 stalls.
+
+### [B136] Black hexagon in walk mode's sky · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `shaders/atmosphere/skyDome.vert.glsl`
+- The dome at 90% of the far plane, with walk mode's tiny near plane, rounded past the far plane and lost whole facets. The sky is drawn at the far plane (`xyww`, LearnOpenGL "Cubemaps"): 95 of 95 black frames to 0.
+
+### [B137] Cut walls streaked through far hills · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `chunk.frag.glsl`
+- From inside the chunk a cut side's wall stands behind the ground and z-fought through it at distance. Walls now draw only when the camera is outside their side: 153 marked pixels to the 21 of the surface's own grain.
+
+### [B138] Walking under a lake's edge · `wrong but workable`
+**✅ Fixed 2026-11-04** · **Where:** `drawnLevelAt` in `voxel/chunkLakes.ts`
+- The water sheet reaches a cell past each lake; walk mode read only the cell under the eye, so 43 cells drew water it didn't know about, up to 127 m deep. It now reads the sheet's own reach: 0 cells.
+
+### [B139] The chunk's coarse ground copy was kilometers off · `blocks work`
+**✅ Fixed 2026-11-05** · **Where:** `ChunkLakes.ground`, `currentGround` in `voxel/LandChunkCanvas.tsx`
+- The 257-sample grid differed from the drawn ground by 7.75 km typically, up to 61 km, so patch detail near the walker stayed coarse (4 km pieces), the orbit camera sank into hills and map jumps landed in lakes.
+
+### [B140] The orbit camera sliced the chunk open beside its edge · `wrong but workable`
+**✅ Fixed 2026-11-05** · **Where:** `keepAboveFlatGround` in `scene/controls.ts`
+- Outside the square the height above ground counted from zero, so the near plane reached 5.5 km with the edge 4.6 km away. Beside the chunk only its bounds now set the near plane.
+
+### [B141] Map jumps put the eye inside new ground · `wrong but workable`
+**✅ Fixed 2026-11-05** · **Where:** `settleEye`, `teleport` and `placeEye` in `scene/walkMode.ts`
+- The eye was set before the frame's patches swapped in, so a finer patch could leave it 80 m inside. It is placed again after the swap, eases both ways with a 0.5 m floor, and a jump glides there (the fly-in's ease, arcing as Cesium's flyTo does). 0 frames below ground in 6 jumps.
+
+### [B142] Cracks between patches of different detail · `wrong but workable`
+**✅ Fixed 2026-11-05** · **Where:** the chunk pass in `heightmap.frag.glsl`, `chunk.vert.glsl`, `morphRange` in `voxel/chunkPatches.ts`
+- Neighbors one level apart computed different heights at the same spot (up to 3.5 m), because each faded detail by its own sample count; skirts showed through as stripes.
+
+### [B143] The crack fix flattened the eroded land · `wrong but workable`
+**✅ Fixed 2026-11-05** · **Where:** `planetDetail` in `heightmap.frag.glsl`
+- With detail fading by mesh spacing, patches coarser than the base map gave octaves a negative weight and subtracted the base map's own shape (up to 1.6 km). Weights no longer go below zero.
+- ⚠️ Detail finer than one mesh cell is gone, so close ground is coarser than before. Restoring it for shading per patch showed borders between patches (reverted); per-pixel band-limited grain (Quilez) is the planned way.
+
+### [B111] The chunk looks flat and low resolution · `wrong but workable`
+**✅ Fixed 2026-11-03** · **Found:** 2026-11-03 · **Where:** the chunk's height, not yet measured
+- Dana: the chunk is very low res and much flatter than before the erosion round; smooth blobs, little detail.
+- Fixed by actual heights with a proportion cap and a selectable real-size area (`[S72]`).
+
+### [B69] A hard color line where the land meets the water · `wrong but workable`
+**✅ Fixed** · **Found:** 2026-10-27 · **Where:** `landRampFloor` in `planet/seaLevel.ts`
+- Dana (screenshot): the land's color ramp stopped at the waterline, so the shore showed a sharp color edge.
+- Fixed by the land ramp floor, which starts the ramp at the depth light reaches, so land colors continue through the shallows. Checked in the code 2026-10-31; Dana saw no line in testing.
+
 ### [B22] Panel width changed with content · `wrong but workable`
 **✅ Fixed:** 2026-09-30 · **Found:** 2026-09-30
 
@@ -1264,6 +1298,8 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 
 ### [B01] Grid duplicated on resolution change · `minor`
 **✅ Fixed:** 2026-09-09 · A StrictMode-related leak.
+
+</details>
 
 ---
 
@@ -1305,27 +1341,11 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 **Fix (planned)**
 - Courses as real splines whose bends are wider than the valley (`RIVER-PLAN.md` stage 3), with the valley replacing the bank blend (stage 5).
 
-### [B147] Rivers drawn as stepped flat slabs · `blocks work`
-**✅ Fixed 2026-11-07** · **Where:** new `voxel/riverMesh.ts`, `shaders/water/riverRibbon.vert.glsl`, `chunkWater.vert.glsl`
-- Cause: rivers were drawn on the lakes' water sheet, points 344 m apart, each lifted to the highest river level near it. On rivers dropping about 26 m per 172 m cell, its flat triangles stood at different heights.
-- Tried before, did not work: lifting the sheet to the nearest river level, then to the highest of 9 neighbors (measured −7.5 to +3.7 m off the river).
-- Fixed: rivers have their own mesh along their course, the way Unreal builds river water bodies; the sheet carries lakes and the sea only.
-
-### [B148] River mouths stood above lakes and the sea as square slabs · `wrong but workable`
-**✅ Fixed 2026-11-07** · **Where:** `buildRivers` in `rivers/chunkRivers.ts`, `chunkLakes.worker.ts`, `riverPiece` in `riverNetwork.glsl`
-- Cause: a river's level ended at its last cell's ground height, and its last piece ran half a cell into the water at that same level.
-- Fixed: the receiving lake's or sea's surface is the fixed downstream end of the level filter, and the last piece ends at that level (base level). 29 mouths measured.
-
 ### [B149] Rivers stop short of the lakes they flow into · `wrong but workable`
 **🟡 Partial** · **Found:** 2026-11-07 · **Where:** `buildRivers` in `rivers/chunkRivers.ts`
 - Cause found, measured: a river that ran into a small lake on its way never started again below it. The trace skipped lake cells, and multiple flow spread the lake's outflow below Start size.
 - Fixed: a lake carrying a river's flow continues it from its pour point. Measured afterward: 29 of 29 river ends reach water, 0 end on dry land.
 - Dana still sees a river stopping before a lake. Not found yet; possibly a drawing gap (`[B151]`) rather than the course.
-
-### [B150] Blocks of water beside rivers, and the sea cut short of river mouths · `wrong but workable`
-**✅ Fixed 2026-11-07** · **Where:** `chunkWater.frag.glsl`
-- Cause: every pixel of a sheet triangle touching a lifted river point used the sheet's interpolated height as its surface, a plane sloping to the chunk's floor; ground below it showed blue in 344 m blocks.
-- Fixed: the sheet's height is a surface only on a lake, then rivers moved to their own mesh (`[B147]`).
 
 ### [B151] Gaps and creases in the river water · `wrong but workable`
 **🔴 Open** · **Found:** 2026-11-07 · **Where:** `voxel/riverMesh.ts`, the `RIVER_RIBBON` part of `chunkWater.frag.glsl`
@@ -1362,21 +1382,42 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 **Why paused**
 - Dana, 2026-11-07: reverted to the last commit before rivers (`c39f118`) after the result looked worse and erosion loaded very slowly. The fork keeps every river change as it stood.
 
+<details>
+<summary>✅ <b>Fixed (4)</b></summary>
+
+### [B147] Rivers drawn as stepped flat slabs · `blocks work`
+**✅ Fixed 2026-11-07** · **Where:** new `voxel/riverMesh.ts`, `shaders/water/riverRibbon.vert.glsl`, `chunkWater.vert.glsl`
+- Cause: rivers were drawn on the lakes' water sheet, points 344 m apart, each lifted to the highest river level near it. On rivers dropping about 26 m per 172 m cell, its flat triangles stood at different heights.
+- Tried before, did not work: lifting the sheet to the nearest river level, then to the highest of 9 neighbors (measured −7.5 to +3.7 m off the river).
+- Fixed: rivers have their own mesh along their course, the way Unreal builds river water bodies; the sheet carries lakes and the sea only.
+
+### [B148] River mouths stood above lakes and the sea as square slabs · `wrong but workable`
+**✅ Fixed 2026-11-07** · **Where:** `buildRivers` in `rivers/chunkRivers.ts`, `chunkLakes.worker.ts`, `riverPiece` in `riverNetwork.glsl`
+- Cause: a river's level ended at its last cell's ground height, and its last piece ran half a cell into the water at that same level.
+- Fixed: the receiving lake's or sea's surface is the fixed downstream end of the level filter, and the last piece ends at that level (base level). 29 mouths measured.
+
+### [B150] Blocks of water beside rivers, and the sea cut short of river mouths · `wrong but workable`
+**✅ Fixed 2026-11-07** · **Where:** `chunkWater.frag.glsl`
+- Cause: every pixel of a sheet triangle touching a lifted river point used the sheet's interpolated height as its surface, a plane sloping to the chunk's floor; ground below it showed blue in 344 m blocks.
+- Fixed: the sheet's height is a surface only on a lake, then rivers moved to their own mesh (`[B147]`).
+
 ### [B155] Erosion took long to load · `wrong but workable`
 **✅ Fixed 2026-11-08** · **Found:** 2026-11-07 · **Where:** `rivers/planetDrainage.ts`, `rivers/drainage.worker.ts`
 
 - Dana: erosion took forever to load.
 - Measured on `main` (no river code): from the terrain being ready, the pit fill took 0.35 s, the GPU stage 3.5 to 4.1 s, lakes and rivers 0.75 s, the chunk's full map 0.67 s. The GPU stage ran 350 drainage passes plus the erosion passes (632 at that Duration), 4 a frame.
 - Cause: the drainage passes move water one cell per pass, so they never settled: at pass 340, 8,640 of 2,097,152 cells still changed by over 1% per 20 passes. Fewer passes would leave it less settled; more passes per frame adds no speed, since 4 passes already fill a frame.
-- Fix: the settled drainage is computed once in the worker (`accumulateDrainage`): flow accumulation (O'Callaghan and Mark 1984) with the pass's own multiple-flow split (Freeman 1991), each cell after all cells draining into it (Braun and Willett 2013's linear-time order). The seed starts from it and the 350 passes are gone.
+- Fix: the settled drainage is computed once in the worker (`accumulateDrainage`): flow accumulation (O'Callaghan and Mark 1984) with the pass's own multiple-flow split (Freeman 1991), each cell after all cells draining into it (Braun and Willett 2013's linear-time order).
 - Measured after: 10 cells change by over 1% in 20 drainage passes (exactly settled), the worker takes 0.23 s more, the GPU stage 2.3 s, terrain ready to done 3.7 s instead of 4.7 to 5.3 s. The erosion passes still grow with Duration by design.
-- Side effect, measured and kept (Dana, 2026-11-08): erosion now starts with the rivers carrying their full water, so they cut harder from the first pass. On New Planet's chunk one lake of 221,249 cells lost its rim and drained (lake cells 235,927 before, 40,770 after, same rainfall); restoring the old start brought it back exactly. The old lake came from the unsettled warm-up. Less Duration keeps more rims; Rainfall only fills the basins that remain.
+- Side effect, measured and kept (Dana, 2026-11-08): erosion now starts with the rivers carrying their full water, so they cut harder from the first pass.
+
+</details>
 
 ---
 
 ## 💧 Water, walk mode and look (2026-11-08 round)
 
-*Bugs found and fixed while preparing the vertical slice, with their measurements. All uncommitted on `main` until the next commit.*
+*Bugs found and fixed while preparing the vertical slice, with their measurements.*
 
 ### [B156] Regular washboard ridges on bumpy ground · `wrong but workable`
 **⏸️ Pending, not seen after `[B171]`'s fix (Dana, 2026-11-09); reopen if it returns** · **Found:** 2026-11-08 · **Where:** the ground's shape, likely a noise layer setting
@@ -1384,42 +1425,10 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Measured: not `[B66]`'s precision: 0 identical neighbouring heights at depth 11 on a 4,000 km chunk. Not the color: the ground shader colors by height and slope only.
 - Leads to test: the Voronoi layer (Jitter 0 is a perfectly regular grid; try 1), the erosion filter's gullies (Erosion off), each noise layer hidden in turn.
 
-### [B157] In walk mode distant ground flickers · `blocks work`
-**✅ Fixed 2026-11-09 by `[B171]`'s reversed depth, Dana confirmed** · **Found:** 2026-11-08 · **Where:** in walk mode on the land chunk
-- Dana: shading in the distance flickers while panning, and the walk felt jumpy.
-- Measured 2026-11-09 for `[B171]`: depth precision is real at walk mode's near plane (skirts showed through ground at 40 to 70 km). The reversed depth buffer built for it should also stop far flicker; check while panning.
-- ❌ Tried and removed 2026-11-09: a logarithmic depth buffer, built on a calculated depth-precision theory that was never measured. It made walking much slower: 150 ms of GPU time a frame with it, 65 ms without, on the same view, twice. Writing depth from the shader turns off the GPU's early depth test, so ground hidden behind hills is shaded too.
-- The water band Dana saw was the tide (`[B164]`), not depth.
-- Leads, unmeasured: the walk map's redraw (`[B168]`); far shading noise. Next: record frames while panning, with and without a depth change in memory, before any fix.
-
 ### [B164] A flat tan plane fills the lower view near water in walk mode · `blocks work`
 **⏸️ Pending, not seen after `[B171]`'s fix (Dana, 2026-11-09); reopen if it returns. Her planned fix stands if it does** · **Found:** 2026-11-08 · **Where:** the tide in `voxel/chunkWater.ts` (`applyTide`) and walk mode's floor in `scene/walkMode.ts` (`floorAt`)
 - Cause: the tide moves the whole sea sheet, on Dana 01 between about 186 and 239 world units (over 50 km). At high tide the sea stands above the land the walker is on, and walk mode lifts the eye above the water, so the water's surface fills the view edge-on.
 - Fix (Dana, 2026-11-09): a safe zone, the walk stops at the highest tide line instead of the current waterline; and a Tide slider to tone it down.
-
-### [B158] Water floated past lake rims and showed sawtooth shores · `wrong but workable`
-**✅ Fixed 2026-11-08** · **Where:** `voxel/chunkWater.ts`, `chunkWater.vert.glsl`, `chunk.vert.glsl`
-- Measured: the 512 water sheet lifted each vertex to the highest lake level two lake cells around (90 vertices up to 351 m above ground); 7% of lake rims on the drawn ground sat below the water (solved on a coarser map).
-- Fix: the sheet matches the 1,024 lake map with one-cell reach (0 floating vertices modeled on the real data; 120 fps orbit, 93 fps walk); the ground beside a lake is lifted half a meter above it (`lakeRim`, Unreal's lake bodies shape their shores).
-
-### [B159] Columns of water and filmy lakes below sea level · `wrong but workable`
-**✅ Fixed 2026-11-08** · **Where:** `chunkWater.frag.glsl`, `WaterSettings`
-- Columns: with the sea above most of a chunk's ground but unable to reach it, 87,097 of 93,664 lake cells sat 2.4 to 6.9 km below sea level and the sheet's dry vertices stood at sea level, drawing walls up to it. Gone with the sheet change above.
-- Filmy: lakes colored by depth as a share of the sea's 360 km range (median 0.0035) drew as clear shallows. Lakes now have their own look in Water > Lakes (clarity, foam, waves, ripples) and their own ramp in Water > Color, colored by real depth through absorption (Unreal and Unity water bodies).
-
-### [B160] Sea level reshaped the land · `wrong but workable`
-**✅ Fixed 2026-11-08** · **Where:** `heightmap.frag.glsl`, `erosion/erosionControls.ts`
-- Measured two causes: fine detail faded toward the live sea level, and erosion used the live sea as its base level (the land rose 0.379 to 0.412 raw over a sweep). Detail no longer depends on the sea; erosion keeps its own saved base level. Measured after: identical land from the minimum to 80% of the maximum.
-- The transient speckle (`[B152]`) came from the chunk recomputing on every sea change, which no longer happens.
-
-### [B161] Still water, foam veil, no shore foam, Shine and Wave detail doing nothing · `wrong but workable`
-**✅ Fixed 2026-11-08** · **Where:** `chunkWater.frag.glsl`, `oceanWaves.glsl`
-- Measured: at chunk scale Seascape's waves are smaller than a pixel (Wave detail changed pixels by about 1 of 765); the far foam average lay over the whole sea and lakes as a still veil (about 45); the shore foam's mask averaged to 0.5 and cut the band to 0.
-- Fix: the visible waves are panning ripple layers (Roystan's toon water, Unreal's panning normals) driven by Wave size, Wave detail, Ripple speed and Ripple strength, for the sea and the lakes; the far foam veil removed; the shore foam filtered as coverage once its mask is smaller than a pixel (up to 0.3 at the shore). Shine still shows only toward the sun, by design.
-
-### [B162] Cmd+Z didn't undo settings · `wrong but workable`
-**✅ Fixed 2026-11-08** · **Where:** new `projectSettings/settingsHistory.ts`
-- Undo only covered paint strokes. One timeline now covers layers, planet settings, erosion and strokes; a drag is one step; loading a planet starts a fresh history. Tested: Haze and a noise Frequency, undo and redo.
 
 ### [B163] Slope rock flecked every bump and smeared into stripes · `wrong but workable`
 **🟡 Built 2026-11-08, Dana to confirm** · **Where:** `chunk.frag.glsl`
@@ -1464,16 +1473,6 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 **⏸️ Pending, not seen after `[B171]`'s fix (Dana, 2026-11-09); reopen if it returns** · **Where:** the slope rock in `chunk.frag.glsl` (`landSurfaceColor`, `rockNormal`)
 - Measured on Dana's view: the dark dots, dashes and lines on rocky slopes vanish with the rock off. Not the texture's filtering (linear) or the lake rim (inactive there). Separate from the drips (`[B171]`): with the rock off the drips stay.
 
-### [B171] Vertical "drips" on hillsides at walking height · `blocks work`
-**✅ Fixed 2026-11-09, Dana confirmed** · **Where:** `scene/renderer.ts` (reversed depth), `shaders/terrain/chunk.vert.glsl` and `voxel/ChunkPatchRenderer.ts` (patch seams)
-- What they were: skirts, the strips hanging from each patch edge, showing through the ground at 40 to 70 km in walk mode. The depth buffer could not tell a skirt from the ground in front of it: with walk mode's 0.4 m near plane, its steps are hundreds of meters deep that far out.
-- Measured at one view: 1,660 skirt pixels beyond 5 km with the 0.4 m near plane, 12 at 2 m, 0 at 5 m; most hung from edges between same-size patches, which have no gap. Fix: a reversed depth buffer (three.js `reversedDepthBuffer`, `EXT_clip_control`), which keeps far precision with no per-pixel cost. After: 0 skirt pixels, 24 ms a frame (about 41 fps).
-- Also fixed, measured as a real but smaller cause: gaps where a coarse patch meets a finer one (median 4 m, up to 1.66 km far away). The coarse side left the shared line: its extra stitch points read detail from its own bake, and it blended toward its own coarser level. Now its stitch points lie on the line between their neighbors and its blend fades to 0 toward a finer neighbor (Losasso and Hoppe 2004, 6.2; Strugar 2009). The fine side already matched.
-- Reversed depth needed three follow-ups: the sky dome writes depth 0 under it (`skyDome.vert.glsl`), the histogram pass uses an orthographic camera (`heightmap.ts`), and the walk map clears its image first (`chunkMap.ts`), since the shared renderer does not clear by itself.
-- The full investigation and sources: `SKIRTS-BUG.md`.
-
----
-
 ### [B172] Vertical stripes on the chunk's side wall up close · `wrong but workable`
 **🔴 Open** · **Found:** 2026-11-10 · **Where:** the chunk's cut side walls, not yet measured
 - Panning close to the chunk's edge shows vertical light stripes running down the side wall under the ground. Seen by Dana with the new toon shading and color grade on; not yet checked whether either causes it.
@@ -1481,14 +1480,6 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B173] Radial streaks and flat triangles at maximum orbit zoom · `wrong but workable`
 **🔴 Open, not reproduced** · **Found:** 2026-11-10 · **Where:** chunk view, orbit at maximum zoom
 - Dana saw streaks converging on one point and large flat triangles. In Claude's tab at maximum zoom the camera stayed 2.2 km above the ground (near plane 111 m), so the cause is unmeasured.
-
-### [B174] Ambient light did nothing on the chunk with Shading on · `wrong but workable`
-**✅ Fixed 2026-11-10** · **Where:** the toon block in `chunk.frag.glsl`
-- The toon lit side and shade left out the ambient fill. Both now take it, and the lit side keeps half its angle lighting so ground detail reads.
-
-### [B175] A reload dropped template mode and edits went to another project · `blocks work`
-**✅ Fixed 2026-11-10** · **Where:** the load effect in `projectSettings/saveProject.ts`
-- A reload opened the most recent project, so edits meant for Flora went to Dana 01. The app now reopens the last open project or template (`[S86]`).
 
 ### [B176] A tear across the chunk after Terrain off and on · `wrong but workable`
 **🔴 Open, not reproduced** · **Found:** 2026-11-11 · **Where:** the chunk's ground, close up
@@ -1501,6 +1492,59 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B178] Life regrowth took 10.6 s · `wrong but workable`
 **🟡 Improved 2026-11-11** · **Where:** era read-backs in `biome/lifeGrid.ts`
 - Measured: 10.5 of 10.6 s waited on 79 GPU read-backs (about 133 ms each); the 400 steps took 0.06 s. Reading algae and moss in one wait brought it to 6.2 s. Checking the read every 4 ms instead of every frame gained nothing and was removed. The rest goes with evolution on the GPU (deferred).
+
+<details>
+<summary>✅ <b>Fixed (13)</b></summary>
+
+### [B157] In walk mode distant ground flickers · `blocks work`
+**✅ Fixed 2026-11-09 by `[B171]`'s reversed depth, Dana confirmed** · **Found:** 2026-11-08 · **Where:** in walk mode on the land chunk
+- Dana: shading in the distance flickers while panning, and the walk felt jumpy.
+- Measured 2026-11-09 for `[B171]`: depth precision is real at walk mode's near plane (skirts showed through ground at 40 to 70 km). The reversed depth buffer built for it should also stop far flicker; check while panning.
+- ❌ Tried and removed 2026-11-09: a logarithmic depth buffer, built on a calculated depth-precision theory that was never measured.
+- The water band Dana saw was the tide (`[B164]`), not depth.
+- Leads, unmeasured: the walk map's redraw (`[B168]`); far shading noise. Next: record frames while panning, with and without a depth change in memory, before any fix.
+
+### [B158] Water floated past lake rims and showed sawtooth shores · `wrong but workable`
+**✅ Fixed 2026-11-08** · **Where:** `voxel/chunkWater.ts`, `chunkWater.vert.glsl`, `chunk.vert.glsl`
+- Measured: the 512 water sheet lifted each vertex to the highest lake level two lake cells around (90 vertices up to 351 m above ground); 7% of lake rims on the drawn ground sat below the water (solved on a coarser map).
+- Fix: the sheet matches the 1,024 lake map with one-cell reach (0 floating vertices modeled on the real data; 120 fps orbit, 93 fps walk); the ground beside a lake is lifted half a meter above it (`lakeRim`, Unreal's lake bodies shape their shores).
+
+### [B159] Columns of water and filmy lakes below sea level · `wrong but workable`
+**✅ Fixed 2026-11-08** · **Where:** `chunkWater.frag.glsl`, `WaterSettings`
+- Columns: with the sea above most of a chunk's ground but unable to reach it, 87,097 of 93,664 lake cells sat 2.4 to 6.9 km below sea level and the sheet's dry vertices stood at sea level, drawing walls up to it. Gone with the sheet change above.
+- Filmy: lakes colored by depth as a share of the sea's 360 km range (median 0.0035) drew as clear shallows. Lakes now have their own look in Water > Lakes (clarity, foam, waves, ripples) and their own ramp in Water > Color, colored by real depth through absorption (Unreal and Unity water bodies).
+
+### [B160] Sea level reshaped the land · `wrong but workable`
+**✅ Fixed 2026-11-08** · **Where:** `heightmap.frag.glsl`, `erosion/erosionControls.ts`
+- Measured two causes: fine detail faded toward the live sea level, and erosion used the live sea as its base level (the land rose 0.379 to 0.412 raw over a sweep).
+- The transient speckle (`[B152]`) came from the chunk recomputing on every sea change, which no longer happens.
+
+### [B161] Still water, foam veil, no shore foam, Shine and Wave detail doing nothing · `wrong but workable`
+**✅ Fixed 2026-11-08** · **Where:** `chunkWater.frag.glsl`, `oceanWaves.glsl`
+- Measured: at chunk scale Seascape's waves are smaller than a pixel (Wave detail changed pixels by about 1 of 765); the far foam average lay over the whole sea and lakes as a still veil (about 45); the shore foam's mask averaged to 0.5 and cut the band to 0.
+- Fix: the visible waves are panning ripple layers (Roystan's toon water, Unreal's panning normals) driven by Wave size, Wave detail, Ripple speed and Ripple strength, for the sea and the lakes; the far foam veil removed; the shore foam filtered as coverage once its mask is smaller than a pixel (up to 0.3 at the shore).
+
+### [B162] Cmd+Z didn't undo settings · `wrong but workable`
+**✅ Fixed 2026-11-08** · **Where:** new `projectSettings/settingsHistory.ts`
+- Undo only covered paint strokes. One timeline now covers layers, planet settings, erosion and strokes; a drag is one step; loading a planet starts a fresh history. Tested: Haze and a noise Frequency, undo and redo.
+
+### [B171] Vertical "drips" on hillsides at walking height · `blocks work`
+**✅ Fixed 2026-11-09, Dana confirmed** · **Where:** `scene/renderer.ts` (reversed depth), `shaders/terrain/chunk.vert.glsl` and `voxel/ChunkPatchRenderer.ts` (patch seams)
+- What they were: skirts, the strips hanging from each patch edge, showing through the ground at 40 to 70 km in walk mode. The depth buffer could not tell a skirt from the ground in front of it: with walk mode's 0.4 m near plane, its steps are hundreds of meters deep that far out.
+- Measured at one view: 1,660 skirt pixels beyond 5 km with the 0.4 m near plane, 12 at 2 m, 0 at 5 m; most hung from edges between same-size patches, which have no gap.
+- Also fixed, measured as a real but smaller cause: gaps where a coarse patch meets a finer one (median 4 m, up to 1.66 km far away).
+- Reversed depth needed three follow-ups: the sky dome writes depth 0 under it (`skyDome.vert.glsl`), the histogram pass uses an orthographic camera (`heightmap.ts`), and the walk map clears its image first (`chunkMap.ts`), since the shared renderer does not clear by itself.
+- The full investigation and sources: `SKIRTS-BUG.md`.
+
+---
+
+### [B174] Ambient light did nothing on the chunk with Shading on · `wrong but workable`
+**✅ Fixed 2026-11-10** · **Where:** the toon block in `chunk.frag.glsl`
+- The toon lit side and shade left out the ambient fill. Both now take it, and the lit side keeps half its angle lighting so ground detail reads.
+
+### [B175] A reload dropped template mode and edits went to another project · `blocks work`
+**✅ Fixed 2026-11-10** · **Where:** the load effect in `projectSettings/saveProject.ts`
+- A reload opened the most recent project, so edits meant for Flora went to Dana 01. The app now reopens the last open project or template (`[S86]`).
 
 ### [B179] Algae grew far from any lake · `wrong but workable`
 **✅ Fixed 2026-11-11** · **Where:** `shaders/biome/lifeShore.frag.glsl`, `lifeStep.frag.glsl`, `lifeLayers.glsl`
@@ -1518,9 +1562,181 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 **✅ Fixed 2026-11-11** · **Where:** `scene/sceneControls.ts`, `planet/planetControls.ts`
 - Scene lighting lived outside the planet's settings. It is now saved and undone with them (`[S88]`).
 
+</details>
+
 ## 🪨 Props and the drawn ground (2026-11-11 round)
 
 *Rocks on the chunk and what they stand on.*
+
+### [B189] Rock scattering still doesn't read right · `wrong but workable`
+**🔴 Open** · **Where:** `shaders/props/rockDensity.frag.glsl`, `generate` in `props/rockScatter.ts`
+- Dana, 2026-11-11: the scatter pattern needs more work; details to be given. Fields, cliff reach, clusters and height thinning are in place (`[S91]`).
+
+### [B191] Rock shadows still flicker a little on pan · `minor`
+**🔴 Open** · **Where:** `fill` in `props/rockScatter.ts`, `updateSunShadow` in `voxel/LandChunkCanvas.tsx`
+- Better after the fixed sun and on-demand redraw (`[B186]`, `[B188]`). Likely left: rocks exist only for patches in view, so turning adds and drops casters. Planned real fix: casters chosen by the shadow box, not the view; edge filtering over one shadow pixel for the jagged edge. Not measured yet.
+
+### [B193] Rock shadows were blurry and stair-stepped · `wrong but workable`
+**🟡 Partly fixed 2026-11-15** · **Where:** `updateSunShadow` in `voxel/LandChunkCanvas.tsx`, `rockShadowAmount` in `shaders/props/rockShadows.glsl`
+- Read from the code: one shadow texel covered about 0.7 m (a 3 km box at 4096 texels), and the edge fades over the toon feather on purpose.
+- Fixed: while walking the box is 200 m around the eye, about 5 cm per texel, so outlines follow the rocks. Still to do: a hard edge over about one pixel instead of the feather.
+- Shadows with no caster on screen were Light follows camera on (`[B186]`): the sun sat behind the eye, so rocks behind cast forward. With it off, a high sun can leave the view nearly shadowless when facing it; the sun angle is chosen per shot.
+
+### [B211] The chunk view lags when dragging to pan · `wrong but workable`
+**🔴 Open** · **Where:** not yet measured
+- Dana, 2026-11-18: panning the chunk by drag feels slow and laggy.
+- ⏸️ Deferred by Dana until after tree placement. First step then: time the frames during a pan (where the milliseconds go) before proposing a fix.
+
+### [B212] No trees anywhere in an area the density map shows green · `blocks work`
+**🟡 Not seen since 2026-11-26, cause never found** · **Where:** `generate` and `place` in `vegetation/treeScatter.ts`
+- 2026-11-26: forests fill on the Main chunk (20,192 plants placed around the walker). If it returns, start from the log below.
+- Dana, 2026-11-18: walked a long way on the Main chunk without one tree. Plant density view: green (trees can grow); its readout: 0 placed of 20,000, 237 tiles in reach, all empty, 0 skipped as steep or under water, 448 cells skipped as cold, dry or dark near the eye.
+- So placement never reached `place()` in any tile, though the density map (same viability rule) says trees grow. Not diagnosed. Suspects: the expected count per cell (`crownRadius`, `cellArea`, the finished-species list since species build one individual per frame).
+- Next: one log of vigor and expected count for the tile under the eye, then fix.
+- Also seen earlier: trees placed only in a band at a patch edge (fixed by tree tiles), and an unproven cap case (20,000 reached by tiles behind the walker; the readout now shows "Tiles skipped by the cap").
+- ![](screenshots/2026-11-18-no-trees-plants-readout.png) ![](screenshots/2026-11-18-no-trees-density-green.png)
+
+### [B214] Gray band and striping in walk mode · `wrong but workable`
+**🔴 Open** · **Where:** `nearestShore` in `scene/walkMode.ts`, the loading order
+- 2026-11-26, measured once: the walk-mode start landed on a lake's surface, 1.4 km above its floor; the gray band was the water seen edge-on at eye level. The landing spot is chosen dry by the coarse map on purpose (an earlier fix), and the coarse map misses this lake.
+- Dana, 2026-12-01: the striping shows whenever she lands with the walk map, and asked to stop landing on water. Measured in the test tab: not water (the walker 8 m above the drawn ground, water 29 km below); the band was patches still loading and cleared. TEMP `[landing]` log (water and ground 3 s after each landing) waits on her landings.
+- Seen 2026-11-18 several times: a flat gray band across the view in walk mode, and vertical stripes on slopes, while ground patches load. Same family as the loading order (`[B192]`).
+- Next: the `[ground]` console log (patches shown, wanted, heights, waiting) while it happens.
+- ![](screenshots/2026-11-18-walk-striping-floating-rocks.png)
+
+### [B215] Land plants under water, tide too strong · `wrong but workable`
+**🔴 Open** · **Where:** `place` in `vegetation/treeScatter.ts`, `atmosphere/tides.ts`
+- Dana, 2026-11-18: plants appear under water; no land plant should grow where water reaches, high tide and lakes included. Placement now skips only ground under the sea's base level.
+- Agreed fix not built: skip ground below the sea at its highest tide and below a lake's level there; halve the tide strength (Dana: "it's causing issues").
+
+### [B219] Frames uneven in walk mode: the ground's pixel shading took most of the GPU · `wrong but workable`
+**🟡 Mostly fixed 2026-11-28** · **Where:** `shaders/terrain/chunk.frag.glsl`, `voxel/ChunkPatchRenderer.ts`
+- Dana, 2026-11-28: better but "not entirely" fixed; set aside for now. What's left: the far ground's tiny triangles (below) and her dense-spot test.
+- Cause (measured with Debug view → Timing's per-part GPU sweep): the ground's pixel shader, 30 to 55 ms of GPU per frame, against 7 ms with the same geometry and a one-color shader. No single feature dominated; the cost was the whole shader at every pixel. Not the cause: overlapping patches (a depth pre-pass changed nothing), plants (about 3 ms). Tiny far triangles: 18% (far cells doubled, 55.5 to 45.7 ms), still open.
+- Fixed: each patch's ground color is baked once into a texture and the drawn ground reads it (`[S99]`). Walk mode measured 12.8 to 15 ms of GPU per frame, 103 to 117 fps.
+
+### [B220] The far height window's refresh copies 4 MB back each time · `wrong but workable`
+**🟡 Built 2026-12-01, not yet tested by Dana** · **Where:** `GroundMirror.flush`, `GroundCapture.update` in `voxel/groundCapture.ts`, `scene/gpuRead.ts`
+- The far window is redrawn whole each 100 m the eye moves (up and down too), and the mirror then copies the whole window: 12 in 3 s while the camera dropped, 1,006 ms blocked.
+- Built: the 100 m refresh redraws without a copy back; strips gained by walking are gathered and copied at most every 1.5 s (`MIRROR_MIN_GAP_MS`); a new or changed ground still copies at once.
+- Each copy stalled for two reasons: three.js's `readRenderTargetPixelsAsync` asks `getParameter` whether float pixels are readable, a synchronous round trip to Chrome's GPU process (78 to 82 ms); now `readTargetAsync` skips it. The final `getBufferSubData` still waits behind the GPU's queue (46 to 78 ms), since any call that needs an answer from Chrome's GPU process waits for its queued work (`getError` alone took 75 to 94 ms). Limiting frames in flight with a fence failed: Chrome reports fences late, and frames dropped to about 4 a second.
+- Dana's profile, 2026-12-01: `getBufferSubData` still the largest item, 1.57 s of 25 s; landing with the map forces an immediate copy.
+- Built 2026-12-01: ordinary copies now wait until the GPU has finished the frame before reading (a fence, polled without blocking); urgent copies still read at once. The real fix is no read-backs while walking, researched first.
+
+### [B221] Leaf flutter near the camera measured from the coarse height · `minor`
+**🔴 Open** · **Where:** the `near` factor in `shaders/trees/tree.vert.glsl`
+- The flutter fades with distance from the vertex before the plant is set on the drawn ground, so close plants flutter or not depending on the coarse map's error there.
+
+### [B222] Plant pictures don't sway · `minor`
+**🔴 Open** · **Where:** `vegetation/impostor.ts`
+- About 93% of plants on screen are pictures (16,324 of 17,586 in a forest), and they have no wind, so the forest past the nearest plants stands still and a plant stops when it turns into a picture.
+
+### [B223] Plants switch to their finer detail too close, visibly · `wrong but workable`
+**🔴 Open** · **Where:** `LODS` and `recheck` in `vegetation/treeScatter.ts`, `shaders/trees/lodFade.glsl`
+- Dana, 2026-11-27: walking up to plants, they turn into the more complex geometry only when already close, and the switch is distracting. Not yet measured (the pixel thresholds per level and the fade band).
+
+### [B225] Moss jitters while panning · `minor`
+**🟡 Fix built, not tested by Dana** · **Where:** `lifeBreakup` in `shaders/biome/lifeLayers.glsl`
+- Likely aliasing (unmeasured): the moss pattern's sharp 2 m spots are finer than a pixel further away. Built: its octaves fade by size on screen (`nyquistFade`, the terrain's band-limit, now shared in `noise.glsl`).
+
+### [B228] Draw distance re-placed every tree on each slider tick · `wrong but workable`
+**🟡 Partly fixed** · **Where:** `TreeScatter.update` in `vegetation/treeScatter.ts`, `GroundCapture.update`
+- The draw distance was in the trees' placement key, and the far height window redrew on every change. Now trees in reach are only added or dropped, and the far window redraws only at doublings. Dana, 2026-11-29: still not fixed; not yet measured what remains.
+
+### [B229] Distance fade shrinks far objects instead of fading them · `wrong but workable`
+**🟡 Fix built, not tested by Dana** · **Where:** the draw-distance fade in `rock.vert.glsl`, `tree.vert.glsl`, `vegetation/impostor.ts`
+- Far rocks and plants shrank about their base over the fade band. They now dissolve with the detail levels' dither (`vDistanceFade`, `lodNoise`); small rocks still shrink over their size band.
+
+### [B232] Grass stays bright at night · `wrong but workable`
+**🔴 Open** · **Where:** `shaders/grass/grass.frag.glsl`
+- At Light intensity 0 the blade tips still read light against the dark ground (Dana, 2026-11-30). Not a glow; cause not measured yet (a suspect: the toon shade's lift, which doesn't scale with the light).
+
+### [B237] Far grass picture: on bare ground and jittering · `wrong but workable`
+**🟡 Fix built, not tested by Dana** · **Where:** the grass block in `shaders/terrain/chunk.frag.glsl`, `vegetation/grassField.ts`
+- The ground's cover followed a looser rule than the blades; now the blades' own count times height. The picture was placed by world position, which rounds to about 12 cm far from the origin; now camera-relative (`vFromEye`, `uGrassCardOrigin`). Far tufts and patches (1.5 m, 6 m) added so a far meadow keeps a visible grain.
+- 2026-11-30, the sharp line where blades thin out: it was the switch from every second blade to every eighth at one patch edge (16 times fewer), and the eighth blades sat on a near-regular grid that read as rows of dots. Now four levels (every 1, 2, 4, 8 blades; at most 4 times fewer per step), each kept blade spread across its whole block, and a wider blend between levels (`LOD_BLEND` 0.6). Dana: looks better. Still open: the far ground between blades reads pale, not grass.
+
+### [B238] Glow slider re-placed the whole forest · `wrong but workable`
+**🟡 Fix built, not tested** · **Where:** `syncSpecies`, `mapVersion` in `vegetation/treeScatter.ts`
+- A look change bumped the species version, which tree placement watches, so every Glow or hue change re-placed all trees (Dana: "it adds trees in the distance"). Now a separate `lookVersion` that only the maps follow. Cause confirmed in code, not on screen.
+
+### [B239] Everything lags in walk mode: the ground again · `blocks work`
+**🟡 Partly fixed 2026-12-01** · **Where:** the drawn ground, `voxel/ChunkPatchRenderer.ts` (same family as `[B219]`)
+- Not the grass: hiding all grass (blades and its ground color) left the frame at 21.1 ms both ways, and the blades past 120 m cost about 1 ms. Not the animation clock: wind, plants and clouds advance in real time.
+- Measured by hiding one part at a time (mean frame time, three rounds): the ground takes the frame from 23.2 ms to 8.3 ms; water 1.4 ms, sky 0.5, trees, shrubs and grass about 0. Switching off the ground's shadows, biome color, moss and grass color changed nothing, and half resolution saved only 5 ms, so it is the ground's geometry (331 pieces, about 509k triangles), likely `[B219]`'s open far triangles.
+- The glow halo adds about 5 ms (a second scene draw and 15 blur passes).
+- The Debug view's Timing read 37 to 50 ms for the same still view and about twice the real frame time on this Mac, so it can't settle parts of a few ms.
+- Dana, 2026-11-30, after the forest round: animation still looks stuck, uneven frames. Measured standing still: 21 to 23 ms average with frames up to 40 ms.
+- Made worse by the forest round (`[S102]`), Dana's readout at 20:11: frame 57.6 ms (17 fps), 800 plants at middle detail and 2.93 million triangles (135 and 509k before), sun shadows 23.7 ms (every drawn plant also draws into the shadow map). Fix this first.
+- 2026-12-01, at a forest spot: GPU-bound (our code 2 to 9 ms of a 26 ms frame). The ground's pixel shader held about 9.7 ms; its vertices are nearly free, and the triangle budget barely changes the count (CDLOD keeps about 21 patches per ring). Inside it the grass picture's tiling read the texture 9 times per pixel and cost about 3.7 ms even where its block was switched off by a uniform (register pressure: a large shader slows every pixel). Now Quilez's technique 3, two reads.
+- Shadows while walking were redrawn every frame (the box followed the eye, and any plant's detail switch counted): now baked until the eye walks 30 m or plants are placed near it (`WALK_SHADOW_REBAKE_KM`, `shadowArea`); 4 redraws in 4 s of walking, was 133.
+- Measured after: standing 26 to 20 ms a frame (frames over 40 ms 21 of 114 to 2 of 148), walking 30 to 18 ms (27 of 134 to 3 of 222). Dana: still uneven at times. What's left: the height copies (`[B220]`), then the ground shader's unused features compiled out per patch (shader variants, as engines' keywords and permutations).
+- 2026-12-01, a forest slope on the Main chunk, 44 ms a frame, measured by hiding or flattening one part at a time: the ground's pixel shader about 21 ms (a one-color shader took the frame to 23 ms), its triangles about 9 ms (hidden: 14 ms), grass and trees about 1 ms each, the TEMP logs nothing (4 in 10 s). Drawn at pixel ratio 2 (6 million pixels, 2x MSAA): 1.5 took it to 33 ms. Standing still nothing grows (geometries, textures, objects flat).
+- Ground cells follow the 8 px rule (2 to 16 px, none under 2, so no quad overdraw); levels 8 to 10 (24 cm to 6 cm cells, under grass) hold 1.23 of 3.16 million triangles, a secondary cost. The main cause is the pixel shader's cost per pixel.
+- Built 2026-12-01: empty plant meshes are hidden (1,410 of them, about 10 ms), and the grass and moss shading is baked once per ground patch instead of every pixel, every frame, with moss skipped under grass over 90%. Forest spot: 36.4 to about 30 ms a frame, slowest 5% of frames 56.7 to about 40 ms. Next: a pixel ratio cap at 1.5x (measured 43 to 33 ms, needs `[B249]`), then unused shader features compiled out per patch.
+
+### [B240] Parts of a near tree flicker · `wrong but workable`
+**🔴 Open, unmeasured** · **Where:** suspects `lodFade.glsl` (two detail levels drawn together during their dissolve), overlapping leaf parts fighting for depth, or the new distance-fade dither
+- Dana, 2026-11-30: a close tree's leaves and limbs flicker in patches. ![](screenshots/2026-11-30-tree-flicker.png)
+
+### [B241] Fireflies barely visible · `wrong but workable`
+**🟡 Fix built 2026-12-01, not seen at night** · **Where:** `trees/treeLights.ts`, `FIREFLY_SIZE` and `FIREFLY_BRIGHTNESS` in `vegetation/treeScatter.ts`
+- Dana, 2026-11-30, after the fixes in `[B235]`: she barely sees them. In code: the chunk drew them at half the Tree view's size and half its brightness even at night, and each life began fading right after its flare.
+- Built: brightness 1 (the Tree view's at night), size 0.75, each life held at full for half its lit time (`HOLD_SHARE`).
+
+### [B242] A 72 ms frame when placement swaps in · `minor`
+**🔴 Open** · **Where:** the swap in `TreeScatter.update`, `vegetation/treeScatter.ts`
+- Measured once during a full rerun; placement work itself stays under 7.3 ms a frame, so the hitch is elsewhere (the swap's instance writes, the map rebuild, or garbage collection).
+
+### [B243] Stands and clearings are the same on every planet · `minor`
+**🔴 Open** · **Where:** `standNoise` in `vegetation/treeScatter.ts`
+- The stand field's seed is a constant; it should come from the planet's seed.
+
+### [B244] Glow sliders don't work at night · `wrong but workable`
+**🔴 Open, not reproduced** · **Where:** `uGlow`, `uGlowScale` in `shaders/trees/tree.frag.glsl`, `postRender` in `voxel/LandChunkCanvas.tsx`
+- Dana, 2026-11-30, at night. By day, typing Glow 1 for a species changed its 18 drawn leaf parts at once and full glow shows clearly up close; her case (night, dragging the slider) is still to rerun.
+
+### [B245] Colors lose saturation at night · `wrong but workable`
+**🟡 Fix built 2026-12-01, not seen by Dana** · **Where:** `keepNightChroma` in `shaders/terrain/terrain.glsl`, used by the ground, tree, grass and rock shaders
+- Dana, 2026-12-01: at Light intensity 0 the colors look less saturated. In code: at night every surface became the dimmed, sky-tinted fill plus a fixed shade color.
+- Built: as the light falls, the lit color is pulled toward the surface's own color at the same brightness (`NIGHT_KEEP_CHROMA` 0.7, inferred).
+
+### [B246] Plant animation looks very slow · `wrong but workable`
+**🟡 Partly fixed 2026-12-01** · **Where:** the sway in `shaders/trees/tree.vert.glsl`, frame rate (`[B239]`)
+- The clock runs at real speed. The leaf sway ran at half Crysis's speed and big leaves at a third of that again (7 s swings on chunk trees): now `DETAIL_TIME` 1.0, `SLOWEST_PERIOD` 0.6.
+- Dana, after: still slow. Her logs show long runs of frames over 100 ms (up to 416 ms) on her machine, 3 to 5 times slower than the test tab for the same scene: the frame rate, not the sway.
+
+### [B248] Walking speed swings between very fast and very slow · `wrong but workable`
+**🟡 Partly fixed 2026-12-01** · **Where:** `handleWheel` in `scene/walkMode.ts`; the 0.1 s step cap in `update`
+- Every wheel event multiplied travel speed by 1.25 whatever its size, between 1 and 2000; a trackpad sends dozens per gesture (measured: 30 small events took it from 2000 to 2.5). Scrolling no longer changes it; the Speed slider and [ ] keys do.
+- Still: a frame over 100 ms caps that frame's step, so walking slows when the frame rate drops (`[B239]`).
+
+### [B249] Hiding the side panels costs about 9 ms a frame · `minor`
+**🔴 Open** · **Where:** `setPanelsHidden` in `scene/Gumball.tsx`
+- The view covers 1.78 times the pixels (21.9 to 31.2 ms). A pixel cap (dynamic resolution) fixed the time (22.8 ms) but the color grade kept its old size and drew a quarter-cut image; removed. To redo: set the grade composer's pixel ratio with the renderer's, then test full screen before the demo on a large screen.
+
+### [B250] From afar, the forest doesn't follow the World Clock's year · `wrong but workable`
+**🔴 Open** · **Where:** `densityMap` and `canopyMap` in `vegetation/treeScatter.ts`
+- Past the draw distance the ground's forest color, and the grass thinning in the trees' shade, come from the density map, which knows nothing of the year. At year 0 the chunk still shows a full forest's color from afar. Fix: scale the map by how many plants stand there at the year, without re-placing.
+
+### [B254] Two different trunks fade at one spot · `minor`
+**🔴 Open, unmeasured** · **Where:** suspects a detail-level change (`LOD_CROSS_FADE`) or a generation turnover (`ageTo`) in `vegetation/treeScatter.ts`
+- Dana, 2026-12-14: a dotted fade between two different trunks standing at one spot.
+
+### [B256] The 30-form cap doesn't limit memory · `wrong but workable`
+**🔴 Open** · **Where:** `syncEras`, `MAX_ERA_BUILDS` in `vegetation/treeScatter.ts`
+- Measured: 45 forms kept at one moment and memory from 290 MB to about 1 GB; the cap only drops forms no plant wants now. Planned fix: keep only the current key moment's forms and the previous moment's stand-ins, the cap removed.
+
+### [B257] Dark stripes across trees and ground in walk mode · `wrong but workable`
+**🔴 Open, unmeasured** · **Where:** suspects the sun shadow (acne or the baked area's edge) or a stale bake holding pre-evolution forms
+- Dana, 2026-12-14: thin dark bands at one height cutting through trunks, leaves and grass.
+
+### [B258] The timeline can't be dragged to millions of years · `wrong but workable`
+**🔴 Open** · **Where:** `clock/WorldClockDock.tsx`
+- The view zooms out only to the longest track, so a bar's end can be dragged a few thousand years at most; a long end can only be typed in Ends at year. Planned: the view zooms out while a bar's end is dragged past the edge.
+
+<details>
+<summary>✅ <b>Fixed (43)</b></summary>
 
 ### [B183] Rock faces speckled per pixel · `wrong but workable`
 **✅ Fixed 2026-11-11** · **Where:** `shaders/props/rock.vert.glsl`, `rock.frag.glsl`
@@ -1528,7 +1744,7 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 
 ### [B184] The walk eye sank into the ground at low eye height · `blocks work`
 **✅ Fixed 2026-11-11** · **Where:** `sampleGround` in `voxel/ChunkPatchRenderer.ts`
-- The eye's ground height was read from the patch's height texture (129 samples a side), but the ground is drawn as a 64-cell mesh, so between grid points the drawn triangles stood up to 6.7 m higher; at 2 m the eye was 1.46 m inside the terrain, showing a grey wall with stripes. Heights now come from the drawn triangle itself, by the shader's formula (`[S92]`).
+- The eye's ground height was read from the patch's height texture (129 samples a side), but the ground is drawn as a 64-cell mesh, so between grid points the drawn triangles stood up to 6.7 m higher; at 2 m the eye was 1.46 m inside the terrain, showing a grey wall with stripes.
 
 ### [B185] Rocks floated above the ground · `wrong but workable`
 **✅ Fixed 2026-11-11** · **Where:** `placeRock`, `buildShapes` in `props/rockScatter.ts`, `rock.vert.glsl`
@@ -1536,7 +1752,7 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 
 ### [B186] Rock shadows: a dark rim, too light on dark ground, long streaks, swinging on pan · `wrong but workable`
 **✅ Fixed 2026-11-11** · **Where:** `shaders/props/rockShadows.glsl`, `updateSunShadow` in `voxel/LandChunkCanvas.tsx`
-- The shadow both darkened the lit color and blended toward the shade, so edges went darker than either; replacing the color with the shade made shadows lighter on dark ground; grazing sun stretched them across slopes. A shadow now multiplies the color already there, by how much the ground faces the sun, fading at the shadow box's edge (`[S93]`).
+- The shadow both darkened the lit color and blended toward the shade, so edges went darker than either; replacing the color with the shade made shadows lighter on dark ground; grazing sun stretched them across slopes.
 - Swinging on pan was Light follows camera turning the sun with the view; it needs to be off with shadows. A fake blob shadow tried first never worked and was removed.
 
 ### [B187] The ground shader would not compile with shadows · `blocks work`
@@ -1547,30 +1763,16 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 **✅ Fixed 2026-11-11** · **Where:** `update` in `props/rockScatter.ts`, `updateSunShadow`
 - Measured: 49 patch generations at about 7 ms each bunched into single frames, and the shadow map redrew every frame. Generation now stops at 4 ms a frame, and the shadow map redraws only when the sun, its box or the set of drawn rocks changes.
 
-### [B189] Rock scattering still doesn't read right · `wrong but workable`
-**🔴 Open** · **Where:** `shaders/props/rockDensity.frag.glsl`, `generate` in `props/rockScatter.ts`
-- Dana, 2026-11-11: the scatter pattern needs more work; details to be given. Fields, cliff reach, clusters and height thinning are in place (`[S91]`).
-
 ### [B190] Walking fast uphill, the view cut into the slope · `blocks work`
 **✅ Fixed 2026-11-11** · **Where:** `floorAt`, `placeEye` in `scene/walkMode.ts`
-- Measured: fast uphill, the eased eye fell to its 0.5 m minimum, and in 27 of 117 frames the ground within the camera's near distance rose above it (stripes). The eye now has a collision sphere covering the near plane (camera collision, as Unreal's spring arm), so a rising slope holds the view out of it; eye height still counts from the ground underfoot. After: 0 of 117 on a 38° slope.
-
-### [B191] Rock shadows still flicker a little on pan · `minor`
-**🔴 Open** · **Where:** `fill` in `props/rockScatter.ts`, `updateSunShadow` in `voxel/LandChunkCanvas.tsx`
-- Better after the fixed sun and on-demand redraw (`[B186]`, `[B188]`). Likely left: rocks exist only for patches in view, so turning adds and drops casters. Planned real fix: casters chosen by the shadow box, not the view; edge filtering over one shadow pixel for the jagged edge. Not measured yet.
+- Measured: fast uphill, the eased eye fell to its 0.5 m minimum, and in 27 of 117 frames the ground within the camera's near distance rose above it (stripes).
 
 ### [B192] Opening the chunk showed flat land under a tall water lid · `wrong but workable`
 **✅ Fixed 2026-11-15** · **Where:** `ChunkPatchRenderer` (`build`, `groundReady`) in `voxel/ChunkPatchRenderer.ts`, the water's visibility in `voxel/LandChunkCanvas.tsx`
 - Dana: after a reload, switching to Chunk view showed for a moment a part that stretched past the view. The same family as `[B164]` (water drawn over land that isn't there yet).
-- Measured (frame log and canvas recording): ground patches showed 0.1 s after the click, baked before the chunk's finished height map, so they were flat; the water and its walls (twice the terrain's height) turned on at 0.33 s, once a separate whole-chunk map existed; the real ground came at 1.08 s. The rocks' start-up stretched the gap from about 0.2 s to 0.3 s.
+- Measured (frame log and canvas recording): ground patches showed 0.1 s after the click, baked before the chunk's finished height map, so they were flat; the water and its walls (twice the terrain's height) turned on at 0.33 s, once a separate whole-chunk map existed; the real ground came at 1.08 s.
 - Cause: the ground and the water waited on different signals, and a new patch, unlike a re-bake, didn't wait for the finished map.
 - Fixed by load order, as terrain engines draw a tile only once its data is in (Cesium, CDLOD): a new patch waits for the finished map, and the water and the chunk's base wait for `groundReady`. The chunk now appears complete after about 1.1 s of sky.
-
-### [B193] Rock shadows were blurry and stair-stepped · `wrong but workable`
-**🟡 Partly fixed 2026-11-15** · **Where:** `updateSunShadow` in `voxel/LandChunkCanvas.tsx`, `rockShadowAmount` in `shaders/props/rockShadows.glsl`
-- Read from the code: one shadow texel covered about 0.7 m (a 3 km box at 4096 texels), and the edge fades over the toon feather on purpose.
-- Fixed: while walking the box is 200 m around the eye, about 5 cm per texel, so outlines follow the rocks. Still to do: a hard edge over about one pixel instead of the feather.
-- Shadows with no caster on screen were Light follows camera on (`[B186]`): the sun sat behind the eye, so rocks behind cast forward. With it off, a high sun can leave the view nearly shadowless when facing it; the sun angle is chosen per shot.
 
 ### [B194] The bottom dock ran 32 px past the window · `minor`
 **✅ Fixed 2026-11-16** · **Where:** `.app-timeline-dock` in `design.css`
@@ -1590,7 +1792,7 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B197] Leaf parts join their branches badly · `wrong but workable`
 **✅ Fixed 2026-11-17** · **Where:** `buildLeafPart`, `jointed` in `trees/leafParts.ts`; `radiusAt`, `generateLeaves` in `trees/alienTree.ts`
 - Dana: the joints look bad, worst with mixed parts (Antler, Cup, Spikes). Every part started at its own full width with an open end, while EZ-Tree's twigs taper almost to nothing, so a thick open rim sat on a hairline twig.
-- Fixed: each leaf spot records the branch radius where it sits, interpolated between EZ-Tree's sections as EZ-Tree starts a child branch; every tube part starts at that radius, widens over its first 15% (`JOINT_STRETCH`, tunable), and its base is capped. No sink needed: EZ-Tree's leaf origin already lies on the branch's center line.
+- Fixed: each leaf spot records the branch radius where it sits, interpolated between EZ-Tree's sections as EZ-Tree starts a child branch; every tube part starts at that radius, widens over its first 15% (`JOINT_STRETCH`, tunable), and its base is capped.
 
 ### [B198] Pads floated beside the tree and stood upright · `wrong but workable`
 **✅ Fixed 2026-11-17** · **Where:** the pad in `buildLeafPart`, `disc` in `trees/leafParts.ts`
@@ -1650,41 +1852,14 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - The rebuild key was all the genes, so every hue regenerated the tree instead of updating uniforms, against the performance rules.
 - Fixed: three keys. Shape genes rebuild the tree (5 to 7 ms each, measured); Fireflies rebuild only the lights; hues, Color range, Glow, land color and shade only update uniforms. Logged in the Tree view: hue and Color range drags never rebuilt, and the colors changed on screen.
 
-### [B211] The chunk view lags when dragging to pan · `wrong but workable`
-**🔴 Open** · **Where:** not yet measured
-- Dana, 2026-11-18: panning the chunk by drag feels slow and laggy.
-- ⏸️ Deferred by Dana until after tree placement. First step then: time the frames during a pan (where the milliseconds go) before proposing a fix.
-
-### [B212] No trees anywhere in an area the density map shows green · `blocks work`
-**🟡 Not seen since 2026-11-26, cause never found** · **Where:** `generate` and `place` in `vegetation/treeScatter.ts`
-- 2026-11-26: forests fill on the Main chunk (20,192 plants placed around the walker). If it returns, start from the log below.
-- Dana, 2026-11-18: walked a long way on the Main chunk without one tree. Plant density view: green (trees can grow); its readout: 0 placed of 20,000, 237 tiles in reach, all empty, 0 skipped as steep or under water, 448 cells skipped as cold, dry or dark near the eye.
-- So placement never reached `place()` in any tile, though the density map (same viability rule) says trees grow. Not diagnosed. Suspects: the expected count per cell (`crownRadius`, `cellArea`, the finished-species list since species build one individual per frame).
-- Next: one log of vigor and expected count for the tile under the eye, then fix.
-- Also seen earlier: trees placed only in a band at a patch edge (fixed by tree tiles), and an unproven cap case (20,000 reached by tiles behind the walker; the readout now shows "Tiles skipped by the cap").
-- ![](screenshots/2026-11-18-no-trees-plants-readout.png) ![](screenshots/2026-11-18-no-trees-density-green.png)
-
 ### [B213] Walk mode laggy, worst in forests · `wrong but workable`
 **✅ Fixed 2026-11-27** · **Where:** `voxel/groundCapture.ts`, `voxel/chunkMap.ts`, `scene/walkMode.ts`
-- Cause (measured): copies from the graphics card back to the CPU. In Chrome each one waits for all queued GPU work, even after its fence signals: 1 s of a 7.7 s recording. Patch heights were copied for plants, rocks and the camera, the walk map copied its 256 KB image every few seconds, and the walk-mode fly-in redrew the height windows every frame.
-- Fixed: plants and rocks read the drawn ground's height on the GPU (`[B217]` covers the CPU's own copy); the walk map draws straight from its render target; during the fly-in the capture centers on the landing spot, so it draws once (near window redraws 89 to 1, camera copies 57 to 4). Settled: 0 copies.
+- Cause (measured): copies from the graphics card back to the CPU. In Chrome each one waits for all queued GPU work, even after its fence signals: 1 s of a 7.7 s recording.
+- Fixed: plants and rocks read the drawn ground's height on the GPU (`[B217]` covers the CPU's own copy); the walk map draws straight from its render target; during the fly-in the capture centers on the landing spot, so it draws once (near window redraws 89 to 1, camera copies 57 to 4).
 - The frame rate itself is `[B219]`.
 - Dana, 2026-11-18: the sky animation (wind, clouds) looks laggy. Readout at that spot: 0 trees drawn, tree update 0.23 ms, frame 29.4 ms. Before trees loaded the same view ran 13.4 ms.
 - Next: Debug view → Timing at that spot (switches each part off in turn: ground, water, sky, rocks, trees, shadows, color grade) to find the part.
 - ![](screenshots/2026-11-18-no-trees-plants-readout.png)
-
-### [B214] Gray band and striping in walk mode · `wrong but workable`
-**🔴 Open** · **Where:** `nearestShore` in `scene/walkMode.ts`, the loading order
-- 2026-11-26, measured once: the walk-mode start landed on a lake's surface, 1.4 km above its floor; the gray band was the water seen edge-on at eye level. The landing spot is chosen dry by the coarse map on purpose (an earlier fix), and the coarse map misses this lake.
-- Dana, 2026-12-01: the striping shows whenever she lands with the walk map, and asked to stop landing on water. Measured in the test tab: not water (the walker 8 m above the drawn ground, water 29 km below); the band was patches still loading and cleared. TEMP `[landing]` log (water and ground 3 s after each landing) waits on her landings.
-- Seen 2026-11-18 several times: a flat gray band across the view in walk mode, and vertical stripes on slopes, while ground patches load. Same family as the loading order (`[B192]`).
-- Next: the `[ground]` console log (patches shown, wanted, heights, waiting) while it happens.
-- ![](screenshots/2026-11-18-walk-striping-floating-rocks.png)
-
-### [B215] Land plants under water, tide too strong · `wrong but workable`
-**🔴 Open** · **Where:** `place` in `vegetation/treeScatter.ts`, `atmosphere/tides.ts`
-- Dana, 2026-11-18: plants appear under water; no land plant should grow where water reaches, high tide and lakes included. Placement now skips only ground under the sea's base level.
-- Agreed fix not built: skip ground below the sea at its highest tide and below a lake's level there; halve the tide strength (Dana: "it's causing issues").
 
 ### [B216] Floating rocks, not reproduced · `minor`
 **✅ Fixed 2026-11-26** · **Where:** `shaders/props/rock.vert.glsl`
@@ -1702,42 +1877,12 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Cause (measured on the GPU): positions were built in world space, hundreds of km from the origin, where 32-bit floats step 3 to 6 cm. The sway was rounded to those steps: at 844 km a vertex held still on 95% of frames, then jumped up to 3 px.
 - Fixed: drawn relative to the camera (Unreal's translated world space, Cesium's relative to eye). After: it moves on 97% of frames in sub-pixel steps, as near the origin.
 
-### [B219] Frames uneven in walk mode: the ground's pixel shading took most of the GPU · `wrong but workable`
-**🟡 Mostly fixed 2026-11-28** · **Where:** `shaders/terrain/chunk.frag.glsl`, `voxel/ChunkPatchRenderer.ts`
-- Dana, 2026-11-28: better but "not entirely" fixed; set aside for now. What's left: the far ground's tiny triangles (below) and her dense-spot test.
-- Cause (measured with Debug view → Timing's per-part GPU sweep): the ground's pixel shader, 30 to 55 ms of GPU per frame, against 7 ms with the same geometry and a one-color shader. No single feature dominated; the cost was the whole shader at every pixel. Not the cause: overlapping patches (a depth pre-pass changed nothing), plants (about 3 ms). Tiny far triangles: 18% (far cells doubled, 55.5 to 45.7 ms), still open.
-- Fixed: each patch's ground color is baked once into a texture and the drawn ground reads it (`[S99]`). Walk mode measured 12.8 to 15 ms of GPU per frame, 103 to 117 fps.
-
-### [B220] The far height window's refresh copies 4 MB back each time · `wrong but workable`
-**🟡 Built 2026-12-01, not yet tested by Dana** · **Where:** `GroundMirror.flush`, `GroundCapture.update` in `voxel/groundCapture.ts`, `scene/gpuRead.ts`
-- The far window is redrawn whole each 100 m the eye moves (up and down too), and the mirror then copies the whole window: 12 in 3 s while the camera dropped, 1,006 ms blocked.
-- Built: the 100 m refresh redraws without a copy back; strips gained by walking are gathered and copied at most every 1.5 s (`MIRROR_MIN_GAP_MS`); a new or changed ground still copies at once.
-- Each copy stalled for two reasons: three.js's `readRenderTargetPixelsAsync` asks `getParameter` whether float pixels are readable, a synchronous round trip to Chrome's GPU process (78 to 82 ms); now `readTargetAsync` skips it. The final `getBufferSubData` still waits behind the GPU's queue (46 to 78 ms), since any call that needs an answer from Chrome's GPU process waits for its queued work (`getError` alone took 75 to 94 ms). Limiting frames in flight with a fence failed: Chrome reports fences late, and frames dropped to about 4 a second.
-- Dana's profile, 2026-12-01: `getBufferSubData` still the largest item, 1.57 s of 25 s; landing with the map forces an immediate copy.
-- Built 2026-12-01: ordinary copies now wait until the GPU has finished the frame before reading (a fence, polled without blocking); urgent copies still read at once. The real fix is no read-backs while walking, researched first.
-
-### [B221] Leaf flutter near the camera measured from the coarse height · `minor`
-**🔴 Open** · **Where:** the `near` factor in `shaders/trees/tree.vert.glsl`
-- The flutter fades with distance from the vertex before the plant is set on the drawn ground, so close plants flutter or not depending on the coarse map's error there.
-
-### [B222] Plant pictures don't sway · `minor`
-**🔴 Open** · **Where:** `vegetation/impostor.ts`
-- About 93% of plants on screen are pictures (16,324 of 17,586 in a forest), and they have no wind, so the forest past the nearest plants stands still and a plant stops when it turns into a picture.
-
-### [B223] Plants switch to their finer detail too close, visibly · `wrong but workable`
-**🔴 Open** · **Where:** `LODS` and `recheck` in `vegetation/treeScatter.ts`, `shaders/trees/lodFade.glsl`
-- Dana, 2026-11-27: walking up to plants, they turn into the more complex geometry only when already close, and the switch is distracting. Not yet measured (the pixel thresholds per level and the fade band).
-
 ### [B224] Baked ground: moss missing, blurred, then shifting when turning · `wrong but workable`
 **✅ Fixed 2026-11-28** · **Where:** `voxel/ChunkPatchRenderer.ts`, `biome/lifeGrid.ts`, `shaders/terrain/chunk.frag.glsl`
 - Every patch first took the first patch's colors: three.js keeps the uniforms object a material compiled with, and the bake replaced it. Filled in place.
 - No moss and straight patch edges: the life grid rewrites its textures in place, so the bake never saw it grow. It now counts its changes (`contentVersion`) and the ground re-bakes on each.
 - Moss blurred up close: a bake texel is about 15 m and the moss pattern about 2 m. Only the moss's slow inputs bake now; the moss is drawn live (textures far, detail near).
 - Moss shifting when turning: patches coming into view re-baked at a sharper size. The bakes now have their own fixed size and re-bake only when their ground changes (measured: 0 re-bakes while turning).
-
-### [B225] Moss jitters while panning · `minor`
-**🟡 Fix built, not tested by Dana** · **Where:** `lifeBreakup` in `shaders/biome/lifeLayers.glsl`
-- Likely aliasing (unmeasured): the moss pattern's sharp 2 m spots are finer than a pixel further away. Built: its octaves fade by size on screen (`nyquistFade`, the terrain's band-limit, now shared in `noise.glsl`).
 
 ### [B226] Grass vanished while the light changed · `blocks work`
 **✅ Fixed 2026-11-29** · **Where:** `updateLife` in `voxel/LandChunkCanvas.tsx`
@@ -1747,14 +1892,6 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 **✅ Fixed 2026-11-29** · **Where:** `shaders/grass/grass.vert.glsl`, the grass block in `shaders/terrain/chunk.frag.glsl`
 - A hard 50° slope cut (measured: switching it off filled the slope). Now grass thins from 35° to 60° (Unreal's slope-weighted landscape grass), its edge wanders with noise, and an Edge fade slider widens it.
 
-### [B228] Draw distance re-placed every tree on each slider tick · `wrong but workable`
-**🟡 Partly fixed** · **Where:** `TreeScatter.update` in `vegetation/treeScatter.ts`, `GroundCapture.update`
-- The draw distance was in the trees' placement key, and the far height window redrew on every change. Now trees in reach are only added or dropped, and the far window redraws only at doublings. Dana, 2026-11-29: still not fixed; not yet measured what remains.
-
-### [B229] Distance fade shrinks far objects instead of fading them · `wrong but workable`
-**🟡 Fix built, not tested by Dana** · **Where:** the draw-distance fade in `rock.vert.glsl`, `tree.vert.glsl`, `vegetation/impostor.ts`
-- Far rocks and plants shrank about their base over the fade band. They now dissolve with the detail levels' dither (`vDistanceFade`, `lodNoise`); small rocks still shrink over their size band.
-
 ### [B230] Fireflies floated above their trees and jittered · `wrong but workable`
 **✅ Fixed 2026-11-30** · **Where:** `placeFireflies` in `vegetation/treeScatter.ts`, `trees/treeLights.ts`
 - They used the coarse ground height while trees are lifted onto the drawn ground in their shader; now set on the drawn height. Their drift was rounded far from the origin; now drawn camera-relative, as the trees (`[B218]`).
@@ -1762,10 +1899,6 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B231] The Vegetation subsection was built without approval, off the design system · `minor`
 **✅ Fixed 2026-11-29** · **Where:** `ui/Panel.tsx`, `ui/panels/BiomePanel.tsx`
 - Tree line and Shore gap moved into the Biome section, each layer's controls into its own right-panel section (Trees, Shrubs, Grass), switches in their headers.
-
-### [B232] Grass stays bright at night · `wrong but workable`
-**🔴 Open** · **Where:** `shaders/grass/grass.frag.glsl`
-- At Light intensity 0 the blade tips still read light against the dark ground (Dana, 2026-11-30). Not a glow; cause not measured yet (a suspect: the toon shade's lift, which doesn't scale with the light).
 
 ### [B233] Glow halo on the chunk is too faint · `minor`
 **✅ Fixed 2026-11-30** · **Where:** `TreeBloom.setStrength` in `trees/treeBloom.ts`, `postRender` in `voxel/LandChunkCanvas.tsx`
@@ -1784,84 +1917,16 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 
 ### [B236] The species' Spread slider does nothing · `wrong but workable`
 **✅ Fixed 2026-11-30** · **Where:** `generate`, `clusterIntensity` in `vegetation/treeScatter.ts`
-- Spread now sets how tight each species' clusters are (a Thomas cluster process drawn by thinning). Cluster spacing comes from each species' own density: with a fixed 40 m spacing each cluster held under one plant and nothing clustered (Clark-Evans ratio 0.97 to 1.2); now 0.86 to 1.0 at Spread 0.3. Spread 0 and 1 not yet tested.
-
-### [B237] Far grass picture: on bare ground and jittering · `wrong but workable`
-**🟡 Fix built, not tested by Dana** · **Where:** the grass block in `shaders/terrain/chunk.frag.glsl`, `vegetation/grassField.ts`
-- The ground's cover followed a looser rule than the blades; now the blades' own count times height. The picture was placed by world position, which rounds to about 12 cm far from the origin; now camera-relative (`vFromEye`, `uGrassCardOrigin`). Far tufts and patches (1.5 m, 6 m) added so a far meadow keeps a visible grain.
-- 2026-11-30, the sharp line where blades thin out: it was the switch from every second blade to every eighth at one patch edge (16 times fewer), and the eighth blades sat on a near-regular grid that read as rows of dots. Now four levels (every 1, 2, 4, 8 blades; at most 4 times fewer per step), each kept blade spread across its whole block, and a wider blend between levels (`LOD_BLEND` 0.6). Dana: looks better. Still open: the far ground between blades reads pale, not grass.
-
-### [B238] Glow slider re-placed the whole forest · `wrong but workable`
-**🟡 Fix built, not tested** · **Where:** `syncSpecies`, `mapVersion` in `vegetation/treeScatter.ts`
-- A look change bumped the species version, which tree placement watches, so every Glow or hue change re-placed all trees (Dana: "it adds trees in the distance"). Now a separate `lookVersion` that only the maps follow. Cause confirmed in code, not on screen.
-
-### [B239] Everything lags in walk mode: the ground again · `blocks work`
-**🟡 Partly fixed 2026-12-01** · **Where:** the drawn ground, `voxel/ChunkPatchRenderer.ts` (same family as `[B219]`)
-- Not the grass: hiding all grass (blades and its ground color) left the frame at 21.1 ms both ways, and the blades past 120 m cost about 1 ms. Not the animation clock: wind, plants and clouds advance in real time.
-- Measured by hiding one part at a time (mean frame time, three rounds): the ground takes the frame from 23.2 ms to 8.3 ms; water 1.4 ms, sky 0.5, trees, shrubs and grass about 0. Switching off the ground's shadows, biome color, moss and grass color changed nothing, and half resolution saved only 5 ms, so it is the ground's geometry (331 pieces, about 509k triangles), likely `[B219]`'s open far triangles.
-- The glow halo adds about 5 ms (a second scene draw and 15 blur passes).
-- The Debug view's Timing read 37 to 50 ms for the same still view and about twice the real frame time on this Mac, so it can't settle parts of a few ms.
-- Dana, 2026-11-30, after the forest round: animation still looks stuck, uneven frames. Measured standing still: 21 to 23 ms average with frames up to 40 ms.
-- Made worse by the forest round (`[S102]`), Dana's readout at 20:11: frame 57.6 ms (17 fps), 800 plants at middle detail and 2.93 million triangles (135 and 509k before), sun shadows 23.7 ms (every drawn plant also draws into the shadow map). Fix this first.
-- 2026-12-01, at a forest spot: GPU-bound (our code 2 to 9 ms of a 26 ms frame). The ground's pixel shader held about 9.7 ms; its vertices are nearly free, and the triangle budget barely changes the count (CDLOD keeps about 21 patches per ring). Inside it the grass picture's tiling read the texture 9 times per pixel and cost about 3.7 ms even where its block was switched off by a uniform (register pressure: a large shader slows every pixel). Now Quilez's technique 3, two reads.
-- Shadows while walking were redrawn every frame (the box followed the eye, and any plant's detail switch counted): now baked until the eye walks 30 m or plants are placed near it (`WALK_SHADOW_REBAKE_KM`, `shadowArea`); 4 redraws in 4 s of walking, was 133.
-- Measured after: standing 26 to 20 ms a frame (frames over 40 ms 21 of 114 to 2 of 148), walking 30 to 18 ms (27 of 134 to 3 of 222). Dana: still uneven at times. What's left: the height copies (`[B220]`), then the ground shader's unused features compiled out per patch (shader variants, as engines' keywords and permutations).
-- 2026-12-01, a forest slope on the Main chunk, 44 ms a frame, measured by hiding or flattening one part at a time: the ground's pixel shader about 21 ms (a one-color shader took the frame to 23 ms), its triangles about 9 ms (hidden: 14 ms), grass and trees about 1 ms each, the TEMP logs nothing (4 in 10 s). Drawn at pixel ratio 2 (6 million pixels, 2x MSAA): 1.5 took it to 33 ms. Standing still nothing grows (geometries, textures, objects flat).
-- Ground cells follow the 8 px rule (2 to 16 px, none under 2, so no quad overdraw); levels 8 to 10 (24 cm to 6 cm cells, under grass) hold 1.23 of 3.16 million triangles, a secondary cost. The main cause is the pixel shader's cost per pixel.
-- Built 2026-12-01: empty plant meshes are hidden (1,410 of them, about 10 ms), and the grass and moss shading is baked once per ground patch instead of every pixel, every frame, with moss skipped under grass over 90%. Forest spot: 36.4 to about 30 ms a frame, slowest 5% of frames 56.7 to about 40 ms. Next: a pixel ratio cap at 1.5x (measured 43 to 33 ms, needs `[B249]`), then unused shader features compiled out per patch.
-
-### [B240] Parts of a near tree flicker · `wrong but workable`
-**🔴 Open, unmeasured** · **Where:** suspects `lodFade.glsl` (two detail levels drawn together during their dissolve), overlapping leaf parts fighting for depth, or the new distance-fade dither
-- Dana, 2026-11-30: a close tree's leaves and limbs flicker in patches. ![](screenshots/2026-11-30-tree-flicker.png)
-
-### [B241] Fireflies barely visible · `wrong but workable`
-**🟡 Fix built 2026-12-01, not seen at night** · **Where:** `trees/treeLights.ts`, `FIREFLY_SIZE` and `FIREFLY_BRIGHTNESS` in `vegetation/treeScatter.ts`
-- Dana, 2026-11-30, after the fixes in `[B235]`: she barely sees them. In code: the chunk drew them at half the Tree view's size and half its brightness even at night, and each life began fading right after its flare.
-- Built: brightness 1 (the Tree view's at night), size 0.75, each life held at full for half its lit time (`HOLD_SHARE`).
-
-### [B242] A 72 ms frame when placement swaps in · `minor`
-**🔴 Open** · **Where:** the swap in `TreeScatter.update`, `vegetation/treeScatter.ts`
-- Measured once during a full rerun; placement work itself stays under 7.3 ms a frame, so the hitch is elsewhere (the swap's instance writes, the map rebuild, or garbage collection).
-
-### [B243] Stands and clearings are the same on every planet · `minor`
-**🔴 Open** · **Where:** `standNoise` in `vegetation/treeScatter.ts`
-- The stand field's seed is a constant; it should come from the planet's seed.
-
-### [B244] Glow sliders don't work at night · `wrong but workable`
-**🔴 Open, not reproduced** · **Where:** `uGlow`, `uGlowScale` in `shaders/trees/tree.frag.glsl`, `postRender` in `voxel/LandChunkCanvas.tsx`
-- Dana, 2026-11-30, at night. By day, typing Glow 1 for a species changed its 18 drawn leaf parts at once and full glow shows clearly up close; her case (night, dragging the slider) is still to rerun.
-
-### [B245] Colors lose saturation at night · `wrong but workable`
-**🟡 Fix built 2026-12-01, not seen by Dana** · **Where:** `keepNightChroma` in `shaders/terrain/terrain.glsl`, used by the ground, tree, grass and rock shaders
-- Dana, 2026-12-01: at Light intensity 0 the colors look less saturated. In code: at night every surface became the dimmed, sky-tinted fill plus a fixed shade color.
-- Built: as the light falls, the lit color is pulled toward the surface's own color at the same brightness (`NIGHT_KEEP_CHROMA` 0.7, inferred).
-
-### [B246] Plant animation looks very slow · `wrong but workable`
-**🟡 Partly fixed 2026-12-01** · **Where:** the sway in `shaders/trees/tree.vert.glsl`, frame rate (`[B239]`)
-- The clock runs at real speed. The leaf sway ran at half Crysis's speed and big leaves at a third of that again (7 s swings on chunk trees): now `DETAIL_TIME` 1.0, `SLOWEST_PERIOD` 0.6.
-- Dana, after: still slow. Her logs show long runs of frames over 100 ms (up to 416 ms) on her machine, 3 to 5 times slower than the test tab for the same scene: the frame rate, not the sway.
+- Spread now sets how tight each species' clusters are (a Thomas cluster process drawn by thinning). Cluster spacing comes from each species' own density: with a fixed 40 m spacing each cluster held under one plant and nothing clustered (Clark-Evans ratio 0.97 to 1.2); now 0.86 to 1.0 at Spread 0.3.
 
 ### [B247] Black frames while panning · `blocks work`
 **✅ Fixed 2026-12-01** · **Where:** `readTargetAsync` in `scene/gpuRead.ts`
 - The new read-back bound framebuffers raw; three.js's state cache skips a bind it thinks is done, so later draws went into the wrong target. Proven: the restored framebuffer differed from the bound one on 66 of 66 copies. Now bound through `renderer.state.bindFramebuffer`.
 
-### [B248] Walking speed swings between very fast and very slow · `wrong but workable`
-**🟡 Partly fixed 2026-12-01** · **Where:** `handleWheel` in `scene/walkMode.ts`; the 0.1 s step cap in `update`
-- Every wheel event multiplied travel speed by 1.25 whatever its size, between 1 and 2000; a trackpad sends dozens per gesture (measured: 30 small events took it from 2000 to 2.5). Scrolling no longer changes it; the Speed slider and [ ] keys do.
-- Still: a frame over 100 ms caps that frame's step, so walking slows when the frame rate drops (`[B239]`).
-
-### [B249] Hiding the side panels costs about 9 ms a frame · `minor`
-**🔴 Open** · **Where:** `setPanelsHidden` in `scene/Gumball.tsx`
-- The view covers 1.78 times the pixels (21.9 to 31.2 ms). A pixel cap (dynamic resolution) fixed the time (22.8 ms) but the color grade kept its old size and drew a quarter-cut image; removed. To redo: set the grade composer's pixel ratio with the renderer's, then test full screen before the demo on a large screen.
-
-### [B250] From afar, the forest doesn't follow the World Clock's year · `wrong but workable`
-**🔴 Open** · **Where:** `densityMap` and `canopyMap` in `vegetation/treeScatter.ts`
-- Past the draw distance the ground's forest color, and the grass thinning in the trees' shade, come from the density map, which knows nothing of the year. At year 0 the chunk still shows a full forest's color from afar. Fix: scale the map by how many plants stand there at the year, without re-placing.
-
 ### [B251] Evolution stalls a year jump for about a minute · `blocks work`
 **✅ Fixed:** 2026-12-14 · **Found:** 2026-12-01 · **Where:** `buildNext`, `syncEras`, `reportEraBuild` in `vegetation/treeScatter.ts`, the wait in `clock/WorldClockDock.tsx`
 - Each new era built 8 plants per species one a frame, so evolution was switched off.
-- Fixed: evolved forms are built only at 5 key moments across the Trees bar, identical moments share one build, and builds are kept (`[S104]`). Play waits at a key moment behind a progress bar while its forms build, 30 ms of each frame, as Houdini's playbar waits for a cook. Measured: a second Play ran at 33 fps with no frame over 100 ms.
+- Fixed: evolved forms are built only at 5 key moments across the Trees bar, identical moments share one build, and builds are kept (`[S104]`).
 
 ### [B252] Far trees flickered between two forms · `wrong but workable`
 **✅ Fixed:** 2026-12-14 · **Found:** 2026-12-14 · **Where:** `eraEntry`, `syncEras` in `vegetation/treeScatter.ts`, `captureImpostor` in `vegetation/impostor.ts`
@@ -1873,40 +1938,16 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Full-size pictures per evolved form took about 45 MB each.
 - Fixed: evolved forms' pictures use 128 px frames (Houdini's impostor example size), about 13 MB a form, at most 30 kept, least recently used dropped first.
 
-### [B254] Two different trunks fade at one spot · `minor`
-**🔴 Open, unmeasured** · **Where:** suspects a detail-level change (`LOD_CROSS_FADE`) or a generation turnover (`ageTo`) in `vegetation/treeScatter.ts`
-- Dana, 2026-12-14: a dotted fade between two different trunks standing at one spot.
-
 ### [B255] Play slowed at each key moment, to 5 frames a second · `blocks work`
 **✅ Fixed:** 2026-12-14 · **Found:** 2026-12-14 · **Where:** `shown`, `variantAt` in `vegetation/treeEvolutionRunner.ts`
 - Measured: each year step took about 7 ms before the first key moment and 110 to 180 ms after it, with 20,500 plants. Each plant re-added its species' cover over all 1,024 cells to pick its form, every step.
 - Fixed: each species' shown forms per key moment are worked out once when a run finishes (`shownCache`). Not remeasured.
 
-### [B256] The 30-form cap doesn't limit memory · `wrong but workable`
-**🔴 Open** · **Where:** `syncEras`, `MAX_ERA_BUILDS` in `vegetation/treeScatter.ts`
-- Measured: 45 forms kept at one moment and memory from 290 MB to about 1 GB; the cap only drops forms no plant wants now. Planned fix: keep only the current key moment's forms and the previous moment's stand-ins, the cap removed.
-
-### [B257] Dark stripes across trees and ground in walk mode · `wrong but workable`
-**🔴 Open, unmeasured** · **Where:** suspects the sun shadow (acne or the baked area's edge) or a stale bake holding pre-evolution forms
-- Dana, 2026-12-14: thin dark bands at one height cutting through trunks, leaves and grass.
-
-### [B258] The timeline can't be dragged to millions of years · `wrong but workable`
-**🔴 Open** · **Where:** `clock/WorldClockDock.tsx`
-- The view zooms out only to the longest track, so a bar's end can be dragged a few thousand years at most; a long end can only be typed in Ends at year. Planned: the view zooms out while a bar's end is dragged past the edge.
+</details>
 
 ## 🏗️ Architecture
 
 *Structural problems, and limits tracked but not scheduled.*
-
-### [B11] App.tsx became a five-feature monolith · `wrong but workable`
-**✅ Fixed:** 2026-09-22 · **Found:** 2026-09-22
-
-**Cause**
-- Lighting, planet appearance, layers, painting and persistence had all accumulated as loose state directly in `App.tsx`, each wired in as it was built.
-
-**Fix**
-- One hook per feature, with `App.tsx` reduced to composition only.
-- The standing rule came out of this: give a feature its own hook the moment it adds state, rather than accumulating and splitting later. Caught by Dana rather than done proactively.
 
 ### [B28] The planet's own detail was capped by the map
 **🟡 Implemented, not yet visually verified** · **Raised:** 2026-10-13 · **Built:** 2026-10-17 · **Where:** `planet/PlanetPatchRenderer.ts`, `planet/planetPatches.ts`, `planet/planetPatchMesh.ts`, `shaders/planetPatch.frag.glsl`, `map/heightmap.ts`, `scene/SceneCanvas.tsx`
@@ -1964,3 +2005,18 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 **📋 Tracked, not urgent** · **Raised:** 2026-09-09
 
 - Colors, lighting, camera distance and similar are scattered inline with no central place to adjust them. Each is flagged `TODO(DS)` until they move into CSS custom properties and a scene-config file.
+
+<details>
+<summary>✅ <b>Fixed (1)</b></summary>
+
+### [B11] App.tsx became a five-feature monolith · `wrong but workable`
+**✅ Fixed:** 2026-09-22 · **Found:** 2026-09-22
+
+**Cause**
+- Lighting, planet appearance, layers, painting and persistence had all accumulated as loose state directly in `App.tsx`, each wired in as it was built.
+
+**Fix**
+- One hook per feature, with `App.tsx` reduced to composition only.
+- The standing rule came out of this: give a feature its own hook the moment it adds state, rather than accumulating and splitting later. Caught by Dana rather than done proactively.
+
+</details>

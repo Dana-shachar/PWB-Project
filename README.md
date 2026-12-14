@@ -34,8 +34,11 @@ Cornell Tech, DESIGN 6197/4197. A procedural tool for building alien planets and
 
 **To run it:** in `app/`, run `npm install`, then `npm run dev`, and open the address it prints (usually `http://localhost:5173`).
 
-![The land chunk: a river of blue water with sun glints and shore foam between green and brown hills.](docs/screenshots/2026-10-26-chunk-water.png)
-*Current state, 2026-10-26: water on the land chunk.*
+![Walk mode by a lake on Flora: evolved trees and shrubs, ground plants and glowing fireflies under a lilac sky.](docs/screenshots/2026-12-14-walk-lake-evolved-forest.png)
+*Current state, 2026-12-14: walking through an evolved forest by a lake.*
+
+![The whole app: section panels on both sides, the chunk in the middle, and the timeline below with the Trees bar running 5 million years in 5 key moments.](docs/screenshots/2026-12-14-app-timeline-5-million-years.png)
+*The app with the timeline open: trees evolve over 5 million years, marked at 5 key moments.*
 
 **The other docs, all in `docs/`, and when to open them:**
 > 🗺️ **[`ROADMAP.md`](docs/ROADMAP.md)**, current build status, organized by stage/feature. Start here to see what's done and what's next.
@@ -44,7 +47,13 @@ Cornell Tech, DESIGN 6197/4197. A procedural tool for building alien planets and
 >
 > 🐛 **[`ISSUES.md`](docs/ISSUES.md)**, what is broken, what was broken and why.
 >
-> 🏞️ **[`RIVER-PLAN.md`](docs/RIVER-PLAN.md)**, how the land chunk's rivers get built into its terrain, stage by stage, with the source behind each step.
+> 🌿 **[`BIOME-PLAN.md`](docs/BIOME-PLAN.md)**, the plan for life on the planet: moss, grass, trees and how they evolve.
+>
+> 🎬 **[`DEMO-PLAN.md`](docs/DEMO-PLAN.md)**, the final demo, act by act.
+>
+> 🏞️ **[`RIVER-PLAN.md`](docs/RIVER-PLAN.md)**, the chunk rivers' build plan (paused).
+>
+> 🧵 **[`SKIRTS-BUG.md`](docs/SKIRTS-BUG.md)**, a solved case study: the hillside "drips", with the diagnostics to reuse if they return.
 >
 > 📅 **[`WEEKLY-PUSHES.md`](docs/WEEKLY-PUSHES.md)**, the syllabus's graded weekly report, chronological.
 >
@@ -60,7 +69,7 @@ Cornell Tech, DESIGN 6197/4197. A procedural tool for building alien planets and
 
 You move a control in the interface. `App.tsx` passes it to that feature's own hook, which holds the new value. The planet view then recomputes the terrain on the graphics card, and the views redraw. The yellow path traces one example, a noise slider, all the way to the 3D planet.
 
-![Architecture: the interface, the wiring in App.tsx, one hook per feature, the planet view that owns the heavy work, and the views on screen.](docs/diagrams/architecture-2026-11-18.svg)
+![Architecture: the interface, the wiring in App.tsx, one hook per feature, the planet view that owns the heavy work, and the views on screen.](docs/diagrams/architecture-2026-12-14.svg)
 
 For every function and the chains between files, open [`CODE-INDEX.md`](docs/CODE-INDEX.md).
 
@@ -76,7 +85,7 @@ Locked colors stay put and the other colors are built around them, so you can ke
 ```
 .
 ├── README.md                 this file
-├── docs/                     ROADMAP, SPEC, ISSUES, CODE-INDEX, REFERENCES, WEEKLY-PUSHES
+├── docs/                     ROADMAP, SPEC, ISSUES, plans, CODE-INDEX, REFERENCES, WEEKLY-PUSHES
 │   ├── screenshots/          shots linked from the docs, named by date
 │   └── diagrams/             the architecture diagram
 ├── .obsidian/                vault config; any .md in the repo is part of the vault
@@ -87,6 +96,13 @@ Locked colors stay put and the other colors are built around them, so you can ke
         ├── App.tsx           composition root: wires each feature's hook into the layout
         ├── design.css        design tokens and every component's styles
         ├── map/              layer model, the GPU heightmap bake, the 2D map and brush
+        ├── biome/            the life grid: moss and algae competing per cell
+        ├── vegetation/       trees, shrubs and grass on the chunk; tree evolution in a worker
+        ├── trees/            species and the Tree view
+        ├── props/            rocks
+        ├── clock/            the timeline and its tracks
+        ├── atmosphere/       the sky and clouds
+        ├── demo/             the demo page that plays the acts
         ├── planet/           planet patches, their lifecycle, and planet settings
         ├── scene/            planet view, shared renderer, camera, grid, gumball, lighting
         ├── voxel/            close-up chunk: meshing in a background worker, its own view

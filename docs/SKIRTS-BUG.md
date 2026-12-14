@@ -2,6 +2,16 @@
 
 *Vertical streaks hanging down hillsides at walking height. Bug `[B171]` in `ISSUES.md`. Investigated 2026-11-08 and 11-09; fixed 2026-11-09, Dana confirmed.*
 
+> [!WARNING]
+> **Deprecated, kept as a reference** (2026-12-14). The bug is fixed, but drips and stripes on the ground recur in new forms. If they return:
+> 1. Read the takeaways below: depth precision first, then seam gaps.
+> 2. Rerun the checks in "How it was diagnosed", one toggle at a time.
+
+**Takeaways**
+- Far ground fighting with skirts is a depth precision problem: test by moving the near plane, fix with a reversed depth buffer.
+- A seam fix only helps on edges that have a gap: check which edges the visible skirts hang from first.
+- The skirt detector counts skirts that show, not why they show; don't read a cause from it.
+
 ---
 
 ## 📋 Status

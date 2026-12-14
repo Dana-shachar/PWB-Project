@@ -1,6 +1,6 @@
 # 📐 Spec
 
-`Last updated: 2026-12-02`
+`Last updated: 2026-12-14`
 
 *What the system is: its architecture, and the decisions that define it.*
 

@@ -539,45 +539,7 @@
 
 ## 🗓️ Pre-built sessions
 
-*Skeletons for the rest of the semester. Fill one in, rename nothing, then move it above Session 9. The final deliverable is due Dec 18 and is a separate package, not a weekly entry.*
-
-### Session 11 · Wed 2026-11-04
-
-`Covers 2026-10-28 to 2026-11-04 · Class topic: Procedural cultures · Due: start of class, 10:10 am`
-
-*⚪ One-line summary of the week.*
-
-🖼️ `![caption](screenshots/2026-11-04-name.png)`
-
-#### 🛠️ Done
-- ⚪
-
-#### 🤖 AI process
-- ⚪
-
-#### 📊 Worked / didn't / next
-- ✅
-- ❌
-- ⏭️
-
-### Session 12 · Wed 2026-11-11
-
-`Covers 2026-11-04 to 2026-11-11 · Class topic: Optimization and performance · Due: start of class, 10:10 am`
-
-*⚪ One-line summary of the week.*
-
-🖼️ `![caption](screenshots/2026-11-11-name.png)`
-
-#### 🛠️ Done
-- ⚪
-
-#### 🤖 AI process
-- ⚪
-
-#### 📊 Worked / didn't / next
-- ✅
-- ❌
-- ⏭️
+*Skeletons for the rest of the semester. Fill one in, rename nothing, then move it above the newest entry. The final deliverable is due Dec 18 and is a separate package, not a weekly entry.*
 
 ### Session 14 · Wed 2026-12-02
 

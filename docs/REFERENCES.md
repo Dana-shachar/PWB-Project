@@ -1,6 +1,6 @@
 # 📚 References
 
-`Last updated: 2026-12-01`
+`Last updated: 2026-12-14`
 
 *Every outside source this project relies on, with what it is and what was taken from it. Cited once here, linked from everywhere else.*
 

@@ -134,19 +134,15 @@
    - ⏸️ Evolution fully on the GPU, to remove the era read-back waits (`[B178]`).
 4. ⚪ **Grass, then shrubs and trees:** new grid types that need humus (❓ threshold unsourced, to research); a tint first, then simple tufts and trees as geometry near the camera (Horizon Zero Dawn placement, EZ-Tree for trees).
 5. ⚪ **The planet's far tint:** a coarse global grid.
-6. 🟡 **Tree and shrub evolution by adaptation** (built 2026-12-14, `[S104]`): species adapt to their environment by competition, as moss does in stage 3.
-   - **Why it changes:** `[S104]` mutated genes at random and pulled them a quarter of the way back to the design every era, with no environment and no competition. A lineage settled within a few eras, so a million years looked like a thousand and Dana saw no difference. Dana, 2026-12-14: adaptation was the point from the start.
-   - **What decides who wins:** water (soil moisture from rain, rivers and lakes), sun (sun hours with terrain shadow), temperature (climate and altitude, about 6.5 °C colder per km), space (crowding kills the weakest), and light competition (taller plants shade shorter ones). 💡 Wind, on exposed ridges, only if a source is found. Sources: Cordonnier 2017's viability per input with the lowest winning (Liebig's law), and its yearly growth and death.
-   - **The model:** each tree and shrub species keeps a few variants per life-grid cell (JeDi-DGVM, Pavlick et al. 2013). Each era a variant's share of its cell grows or shrinks by its fitness there and by competition for light and space; then the weakest becomes a mutant of the strongest (Sims 1991; arXiv 1905.10272). No pull back to the design: the design is only the starting point (Thrive). A species splits into different forms on ridges, valleys and high ground, and keeps changing as long as time runs.
-   - **What you see change:** height (taller where wet, sunny and crowded, racing for light; shorter where dry, cold or high), crown shape (narrow and pointed on cold high ground, wide and flat in open dry sun), leaves (smaller and sparser where dry or cold, bigger and denser in wet shade), trunk (thicker with height), and color.
-   - **Color adapts too, loosely:** pigments do jobs (darker to catch light in shade, reddish to shield strong light or cold, pale to reflect heat), so color responds to sun, shade, cold and altitude. This is an alien planet: its sun and conditions aren't Earth's, so these are a starting idea, applied loosely and creatively, always turning within the planet's palette by the color rules. Dana, 2026-12-14.
-   - **Over millions of years:** a change that affects evolution reruns the whole history out of sight with the progress bar, as the moss regrowth does, then swaps in. Its state is stored at each key moment; Play only moves through stored states (forms switch as the playhead passes) and waits at the bar if computing isn't done. The Trees track reaches millions of years, and the timeline ends where the longest track ends.
-   - **Drawing:** each tree takes the form of the variant winning its cell in the era it was born. The key-moment builds, far pictures, progress bar and Play's wait (`[S104]`, 2026-12-14) carry over.
-   - **Steps, in order, each planned with files before code:**
-     1. ✅ Research (2026-12-14, `REFERENCES.md`: Falster and Westoby, Wright, Lindh, the anthocyanin review): which tree genes (height, crown, leaf size and density, trunk, branching, color) help or cost under which conditions, from a source on plant trait trade-offs. Course folder papers and `REFERENCES.md` first (JeDi-DGVM, Cordonnier 2017, Ecoclimates still to read), then links for Dana to download.
-     2. ✅ A full plan: the gene to environment table, the fitness rule, variants per cell, era length and key moments for million-year bars, and the cost of each control.
-     3. ✅ Built 2026-12-14 (`[S104]`): build the simulation (a new `vegetation/treeEvolution.ts`), remove `PULL` from `vegetation/plantEvolution.ts`, and pick each tree's variant from its cell.
-     4. 🟡 The timeline over millions of years: the Trees bar defaults to 5 million years with key-moment marks (done); dragging a bar's end to millions is `[B258]`.
-     5. ⚪ A lineage view in the Tree view: a species' winning forms at each key moment side by side, with where each wins (Dana asked how it would look, 2026-12-14; its own plan).
-     6. ⚪ The fixed keep rule for evolved forms (`[B256]`).
-   - **Still open:** 🔴 `[B254]` two trunks fading at one spot; 🔴 `[B257]` dark stripes in walk mode; Dana sees mostly color change, so shape spans were widened and three shape traits added (2026-12-14, to judge); ❓ Biome Years is 4,966 in Dana's saved planet, most likely set by Claude's test clicks, back to 200 or a value Dana picks.
+6. 🟡 **Tree and shrub evolution by adaptation** (built 2026-12-14; how it works is `[S104]`): species adapt to their environment by competition, as moss does in stage 3.
+   - **Why:** the old model pulled genes back to the design every era, so a million years looked like a thousand. Dana: adaptation was the point.
+   - **Who wins:** water, sun, warmth, space and light; taller plants shade shorter ones. 💡 Wind on ridges, only with a source.
+   - **What changes:** height, crown, leaves, limbs, bend, trunk and color. Color adapts loosely, always within the planet's palette.
+   - **Steps:**
+     1. ✅ Research on trait trade-offs (`REFERENCES.md`).
+     2. ✅ The plan: traits against conditions, the fitness rule, variants per cell, key moments.
+     3. ✅ The simulation in a worker, each tree taking its cell's variant.
+     4. 🟡 The timeline over millions of years: done, except dragging a bar's end that far (`[B258]`).
+     5. ⚪ A lineage view in the Tree view: a species' winning forms at each key moment, side by side, with where each wins.
+     6. ⚪ The keep rule for evolved forms (`[B256]`).
+   - **Still open:** Dana to judge the stronger shapes; `[B254]`, `[B257]`.

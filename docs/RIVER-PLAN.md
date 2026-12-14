@@ -4,6 +4,9 @@
 
 *How the land chunk's rivers get built into its terrain, stage by stage, with the source behind every step and what still needs research first.*
 
+> [!NOTE]
+> ⏸️ **Paused** (Dana, 2026-11-14): rivers were cut from the vertical slice; the work waits on the `rivers-fork` branch.
+
 > [!IMPORTANT]
 > Rules for this plan, from Dana (2026-11-07):
 > - Diagnose properly: measure the cause before any fix. No guesses.
@@ -120,6 +123,8 @@ Source tags: ✅ read and checked · 📚 known source, still to be read · ⚠�
 ---
 
 ## ❓ Open decision
+
+*Dana's to decide before rivers resume.*
 
 > [!IMPORTANT]
 > ❓ **The chunk's height.** The chunk draws much taller than the planet, so rivers drop about 15% (26 m per 172 m). By Peytavie and Rosgen, rivers that steep run straight in steep V valleys with no meanders. Calm, snaking rivers need the chunk drawn less tall. Dana's to decide; Stage 9 depends on it.
