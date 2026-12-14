@@ -1,4 +1,5 @@
-import { Select } from '../ui/UIElements';
+import { ProgressBar, Select } from '../ui/UIElements';
+import type { TrackProgress } from './worldClock';
 import { PauseIcon, PlayIcon, StopIcon, TimeZoomInIcon, TimeZoomOutIcon } from '../ui/icons';
 import type { TimelineUnit } from './timeRuler';
 
@@ -12,7 +13,8 @@ const UNIT_OPTIONS = [
 interface TimelineFooterProps {
   readoutYear: number;
   readoutTotal: string; // e.g. "/ 4,966 years"
-  status?: string; // a run in progress, e.g. "Growing life, about 4 s left"
+  status?: string; // a note when nothing runs, e.g. every track off
+  progress?: TrackProgress; // a run in progress: the design system's progress bar, with what is happening
   onReadoutCommit: (year: number) => void;
   playing: boolean;
   transportDisabled: boolean;
@@ -70,6 +72,7 @@ export function TimelineFooter(props: TimelineFooterProps) {
           )}
         </div>
       <div className="erosion-timeline-readout">
+        {props.progress && <div className="timeline-progress"><ProgressBar label={props.progress.label} share={props.progress.share} secondsLeft={props.progress.secondsLeft} /></div>}
         {props.status && <span className="timeline-status" role="status">{props.status}</span>}
         <input
           type="text"

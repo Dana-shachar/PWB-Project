@@ -10,6 +10,7 @@ export interface LifeProgress {
   secondsLeft: number | null;
 }
 import type { NoiseLayer } from '../map/heightmap';
+import type { EraBuild } from '../vegetation/treeScatter';
 import { buildChunkHeights } from './density';
 import { CHUNK_SLAB_SHARE } from './chunkPatchMesh';
 
@@ -323,11 +324,15 @@ export function useLandChunk(
 
   // The life grid's regrowth progress (biome/lifeGrid.ts), shown in the Biome section; null when idle.
   const [lifeProgress, setLifeProgress] = useState<LifeProgress | null>(null);
+  // Evolved tree forms being built (vegetation/treeScatter.ts), shown on the Trees track; Play waits for them.
+  const [eraBuild, setEraBuild] = useState<EraBuild | null>(null);
   const [debugView, setDebugView] = useState<DebugView>('normal');
 
   return {
     lifeProgress,
     setLifeProgress,
+    eraBuild,
+    setEraBuild,
     debugView,
     setDebugView,
     viewMode,

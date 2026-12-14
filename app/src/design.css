@@ -2399,6 +2399,13 @@ body.side-panels-hidden .app-layout > .viewport-divider {
     transition: none;
   }
 }
+/* A run's progress bar in the dock's footer, before the year. */
+.timeline-progress {
+  width: 400px;
+}
+.timeline-progress .progress-bar-label span {
+  white-space: nowrap;
+}
 .timeline-status {
   font: 300 var(--font-size-sm) var(--font-ui);
   color: var(--color-text);

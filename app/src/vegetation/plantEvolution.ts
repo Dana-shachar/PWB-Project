@@ -68,6 +68,13 @@ export function dyingOf(generation: Generation, year: number): number {
 // turns over. Generations born in an era carry its genes.
 export const eraYears = (shrub: boolean) => (shrub ? SHRUB_LIFESPAN_YEARS : LIFESPAN_YEARS);
 export const eraOf = (born: number, shrub: boolean) => Math.max(0, Math.floor(born / eraYears(shrub)));
+// Evolved forms are shown at key moments along the Trees bar, as Houdini shows a simulation's nearest stored step and
+// erosion its saved checkpoints: a plant carries the genes of the last key moment before its birth (Dana, 2026-12-11).
+export const KEY_MOMENTS = 5; // TUNABLE
+// The key moment a plant born at a year belongs to, 0 (the design) to KEY_MOMENTS.
+export const keyMomentOf = (born: number, barYears: number) => Math.min(KEY_MOMENTS, Math.max(0, Math.floor((born * KEY_MOMENTS) / Math.max(1, barYears))));
+// A species' era at a key moment.
+export const keyEra = (moment: number, shrub: boolean, barYears: number) => eraOf((moment * barYears) / KEY_MOMENTS, shrub);
 
 // Each era's genes come from the last era's by creep mutation (small steps relative to a gene's own value, as genetic
 // algorithms' creep operator) and are pulled back toward the species as Dana designed it, as the Ornstein-Uhlenbeck model

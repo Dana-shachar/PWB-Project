@@ -15,7 +15,7 @@
 🟡 Partial   26
 ❓ Decision   2
 📋 Tracked    4
-✅ Fixed     55
+✅ Fixed     58
 ```
 
 <details>
@@ -1859,9 +1859,23 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 - Past the draw distance the ground's forest color, and the grass thinning in the trees' shade, come from the density map, which knows nothing of the year. At year 0 the chunk still shows a full forest's color from afar. Fix: scale the map by how many plants stand there at the year, without re-placing.
 
 ### [B251] Evolution stalls a year jump for about a minute · `blocks work`
-**🔴 Open** · **Where:** `buildNext`, `buildIndividual`, `syncEras` in `vegetation/treeScatter.ts`
-- Each new era builds 8 plants per species, leafy ones 250 to 660 ms each, one a frame, so evolution is switched off (`EVOLUTION_ON`, `[S104]`).
-- Next: time the parts of `buildIndividual` (two shape builds, materials, the picture capture), then choose from the measurement: one plant per age for eras, eras only near the walker, or the shape build in a Web Worker (a background thread).
+**✅ Fixed:** 2026-12-14 · **Found:** 2026-12-01 · **Where:** `buildNext`, `syncEras`, `reportEraBuild` in `vegetation/treeScatter.ts`, the wait in `clock/WorldClockDock.tsx`
+- Each new era built 8 plants per species one a frame, so evolution was switched off.
+- Fixed: evolved forms are built only at 5 key moments across the Trees bar, identical moments share one build, and builds are kept (`[S104]`). Play waits at a key moment behind a progress bar while its forms build, 30 ms of each frame, as Houdini's playbar waits for a cook. Measured: a second Play ran at 33 fps with no frame over 100 ms.
+
+### [B252] Far trees flickered between two forms · `wrong but workable`
+**✅ Fixed:** 2026-12-14 · **Found:** 2026-12-14 · **Where:** `eraEntry`, `syncEras` in `vegetation/treeScatter.ts`, `captureImpostor` in `vegetation/impostor.ts`
+- Dana saw far trees flicker and some plants doubled. Measured: only near plants took their evolved form while far pictures stayed the design's, so plants crossing the line swapped back and forth, about 7,800 switches a second over 190 plants, and 620 crossfades mixed two different forms.
+- Fixed: every plant takes its key moment's form near and far, and each evolved form has its own far pictures. Measured after: 0 switches standing still, 0 mixed crossfades.
+
+### [B253] Full-size far pictures for each evolved form cost about 45 MB · `wrong but workable`
+**✅ Fixed:** 2026-12-14 · **Found:** 2026-12-14 · **Where:** `EVOLVED_CELL_PIXELS` in `vegetation/impostor.ts`, `MAX_ERA_BUILDS` in `vegetation/treeScatter.ts`
+- Full-size pictures per evolved form took about 45 MB each.
+- Fixed: evolved forms' pictures use 128 px frames (Houdini's impostor example size), about 13 MB a form, at most 30 kept, least recently used dropped first.
+
+### [B254] Two different trunks fade at one spot · `minor`
+**🔴 Open, unmeasured** · **Where:** suspects a detail-level change (`LOD_CROSS_FADE`) or a generation turnover (`ageTo`) in `vegetation/treeScatter.ts`
+- Dana, 2026-12-14: a dotted fade between two different trunks standing at one spot.
 
 ## 🏗️ Architecture
 

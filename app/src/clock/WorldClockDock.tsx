@@ -39,8 +39,8 @@ export function WorldClockDock({ tracks, year, onYearChange, playing, onPlayingC
   const playTrack = tracks.find((track) => track.id === 'trees' && !track.offNote);
   const allOff = tracks.every((track) => track.offNote);
   const playEnd = playTrack ? trackEnd(playTrack) : null;
-  const latest = useRef({ year, onYearChange, onPlayingChange });
-  latest.current = { year, onYearChange, onPlayingChange };
+  const latest = useRef({ year, onYearChange, onPlayingChange, building: false });
+  latest.current = { year, onYearChange, onPlayingChange, building: Boolean(playTrack?.progress) };
   useEffect(() => {
     if (!playing || playEnd === null) return;
     const fromYear = latest.current.year;
@@ -50,7 +50,8 @@ export function WorldClockDock({ tracks, year, onYearChange, playing, onPlayingC
     let prevTime = performance.now();
     let frame = 0;
     const step = (now: number) => {
-      current = Math.min(playEnd, current + ((now - prevTime) / 1000) * yearsPerSecond);
+      // While its evolved forms build, Play waits at the year, as Houdini's playbar waits for a frame to cook.
+      if (!latest.current.building) current = Math.min(playEnd, current + ((now - prevTime) / 1000) * yearsPerSecond);
       prevTime = now;
       const rounded = Math.round(current);
       if (rounded !== shown) {
@@ -103,9 +104,7 @@ export function WorldClockDock({ tracks, year, onYearChange, playing, onPlayingC
   const playheadShare = (shownYear - viewStart) / viewYears;
   // The first running track names what is happening and the time left, as the design system's Progress bar does.
   const running = tracks.find((track) => track.progress)?.progress;
-  const status = allOff
-    ? 'Nothing changes over time yet: turn on Biome, Trees or Erosion'
-    : running ? `${running.label}${running.secondsLeft !== null ? `, about ${running.secondsLeft} s left` : '…'}` : undefined;
+  const status = allOff ? 'Nothing changes over time yet: turn on Biome, Trees or Erosion' : undefined;
 
   // The accordion's chevron with its words: at the minimized row's end, or at the top when open (Dana, 2026-12-11).
   const expandBtn = (
@@ -123,6 +122,7 @@ export function WorldClockDock({ tracks, year, onYearChange, playing, onPlayingC
       readoutYear={shownYear}
       readoutTotal={`/ ${formatCompactYears(lastEnd)} years`}
       status={status}
+      progress={allOff ? undefined : running ?? undefined}
       onReadoutCommit={(value) => {
         if (playing) onPlayingChange(false);
         onYearChange(clampYear(value));

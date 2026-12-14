@@ -1165,6 +1165,9 @@ export function Panel({
             {/* Where every plant layer thins toward peaks and shores (vegetationSettings.ts zoneShare); each layer's own controls are in the right panel. */}
             <Slider label="Tree line" value={biome.vegetation.treeLine} onChange={(treeLine) => onBiomeChange({ vegetation: { ...biome.vegetation, treeLine } })} min={0.3} max={1} step={0.01} precision={2} description="Where plants start thinning toward the peaks, as a share of this chunk's own height range. Above it they fade out gradually." />
             <Slider label="Shore gap" value={biome.vegetation.shoreGap} onChange={(shoreGap) => onBiomeChange({ vegetation: { ...biome.vegetation, shoreGap } })} min={0} max={0.05} step={0.001} precision={3} description="How high above the water plants reach full density, as a share of this chunk's relief. Below it they thin toward the shore." />
+            {/* Evolution applies to the whole biome, so its switch and rate sit with the general controls (Dana, 2026-12-14). */}
+            <Toggle label="Evolution" value={biome.evolve} onChange={(evolve) => onBiomeChange({ evolve })} description="Plants and life change form over the eras: trees and shrubs at each key moment on their track." />
+            <Slider label="Mutation rate" value={biome.mutationRate} onChange={(mutationRate) => onBiomeChange({ mutationRate })} min={0} max={1} step={0.01} precision={2} description="How often a variant's genes change each era: low drifts slowly, high changes fast." />
             {lifeProgress !== null && (
               <div className="panel-progress">
                 <ProgressBar label="Growing life" share={lifeProgress.share} secondsLeft={lifeProgress.secondsLeft} />

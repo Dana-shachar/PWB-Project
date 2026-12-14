@@ -252,7 +252,8 @@ function App({ onDemoReady }: AppProps = {}) {
           setLength: (treesYears: number) => planetControls.updateBiome({ vegetation: { ...vegetation, treesYears } }),
           cachedRanges: [],
           stale: false,
-          progress: null,
+          // Evolved forms being built for the key moment at the playhead: Play waits for them (WorldClockDock.tsx).
+          progress: landChunk.eraBuild ? { toYear: Math.min(Math.max(worldClock.year ?? 0, vegetation.treesStart), vegetation.treesStart + vegetation.treesYears), share: landChunk.eraBuild.share, secondsLeft: landChunk.eraBuild.secondsLeft, label: landChunk.eraBuild.label } : null,
           // A mark per tree era: each generation born after one carries newly mutated genes (plantEvolution.ts).
           marks: Array.from({ length: Math.min(200, Math.floor(vegetation.treesYears / LIFESPAN_YEARS)) }, (_, i) => vegetation.treesStart + (i + 1) * LIFESPAN_YEARS),
           about: 'Trees and shrubs: they sprout, grow, age, die and are replaced. Each mark starts a new era, where their genes mutate',
@@ -513,6 +514,7 @@ function App({ onDemoReady }: AppProps = {}) {
                 treeYear={treeYear}
                 propSettings={planetControls.props}
                 onLifeProgress={landChunk.setLifeProgress}
+                onEraBuild={landChunk.setEraBuild}
                 debugView={landChunk.debugView}
                 ref={landChunkHandleRef}
                 viewportRef={chunkViewportRef}

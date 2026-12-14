@@ -39,10 +39,8 @@ export function BiomePanel({ biome, onBiomeChange, colorStops }: BiomePanelProps
   return (
     <>
       <div className="panel-section">
-      <Accordion
-        title="Evolution"
-        headerSwitch={{ value: biome.evolve, onChange: (evolve) => onBiomeChange({ evolve }), label: 'Evolution on or off' }}
-      >
+      {/* The Evolution switch and Mutation rate are general controls, in the left panel's Biome section. */}
+      <Accordion title="Evolution">
         <Slider
           label="Variation"
           value={biome.variation}
@@ -52,16 +50,6 @@ export function BiomePanel({ biome, onBiomeChange, colorStops }: BiomePanelProps
           step={0.01}
           precision={2}
           description="How different the variants look from their type: 0 keeps one color, 1 is the default, 2 is wide. Changes the look only, instantly."
-        />
-        <Slider
-          label="Mutation rate"
-          value={biome.mutationRate}
-          onChange={(mutationRate) => onBiomeChange({ mutationRate })}
-          min={0}
-          max={1}
-          step={0.01}
-          precision={2}
-          description="How often a variant's genes change each era: low drifts slowly, high changes fast."
         />
         <button
           type="button"

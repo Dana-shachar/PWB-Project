@@ -802,7 +802,10 @@ IDs are assigned in date order and never reused, so `ISSUES.md` and `ROADMAP.md`
 - A species' genes mutate once per era, an era being one of its lifespans (300 years for trees, 60 for shrubs), so forms change as fast as the forest turns over. Generations born in an era carry its genes; era marks show on the Trees bar.
 - Each era steps from the last by creep mutation (small steps relative to a gene's own value, the genetic algorithms' creep operator), each gene with Sims's chance m (the Mutation rate) to step.
 - Every era is pulled a quarter of the way back toward the species as Dana designed it, as the Ornstein-Uhlenbeck model pulls a trait toward its optimum (Hansen 1997), inside limits per gene: a lineage wanders around its design as a sibling form, never a stretched or broken one. Step sizes and the pull are inferred, tunable.
-- Built but switched off: each era builds new plants, and that stalls a year jump (`[B251]`).
+- The Evolution switch and the Mutation rate sit in the left Biome section and cover trees and shrubs.
+- Evolved forms are built only at 5 key moments across the Trees bar; a plant takes the form of its own key moment, near and far, each form with its own far pictures. Identical moments share one build; at most 30 are kept, least recently used dropped first.
+- Play waits at a key moment while its forms build, behind a progress bar in the dock ("Evolving trees: key moment 2 of 5, form 18 of 20"), as Houdini's playbar waits for a cook.
+- To be replaced by adaptation: the pull toward the design shows no visible change over time (`BIOME-PLAN.md` stage 6).
 
 ### [S103] Trees and shrubs live in generations on the World Clock · `decided`
 **Decided:** 2026-12-01

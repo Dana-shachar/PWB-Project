@@ -14,6 +14,9 @@ import type { AlienTree } from '../trees/alienTree';
 
 export const IMPOSTOR_VIEWS = 8; // sides captured around the plant
 export const CELL_PIXELS = 256; // each side's picture; a picture is never drawn larger than this on screen. TUNABLE
+// An evolved form's sides: pictures show below about 154 px on screen, and Houdini's impostor example uses 128 px frames;
+// a quarter of the memory, so every key moment's form can have its own (Dana, 2026-12-14). TUNABLE
+export const EVOLVED_CELL_PIXELS = 128;
 const COLOR_PIXELS = 16; // the small front view the far tint's color is averaged from
 
 export interface Impostor {
@@ -70,10 +73,10 @@ export function impostorSize(box: THREE.Box3): number {
   return Math.max(2 * halfWidth, box.max.y - box.min.y, 0.1);
 }
 
-export function captureImpostor(renderer: THREE.WebGLRenderer, tree: AlienTree): Impostor {
+export function captureImpostor(renderer: THREE.WebGLRenderer, tree: AlienTree, cell = CELL_PIXELS): Impostor {
   const options = { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter };
-  const target = new THREE.WebGLRenderTarget(CELL_PIXELS * IMPOSTOR_VIEWS, CELL_PIXELS, options);
-  const normals = new THREE.WebGLRenderTarget(CELL_PIXELS * IMPOSTOR_VIEWS, CELL_PIXELS, options);
+  const target = new THREE.WebGLRenderTarget(cell * IMPOSTOR_VIEWS, cell, options);
+  const normals = new THREE.WebGLRenderTarget(cell * IMPOSTOR_VIEWS, cell, options);
   const materials = [tree.branchesMesh, tree.leavesMesh].map((mesh) => (mesh.material as THREE.ShaderMaterial).uniforms);
   let size = 1;
   let bottom = 0;
@@ -91,7 +94,7 @@ export function captureImpostor(renderer: THREE.WebGLRenderer, tree: AlienTree):
           camera.position.set(Math.cos(angle) * (size + 5), 0, Math.sin(angle) * (size + 5));
           camera.lookAt(0, 0, 0);
           camera.updateMatrixWorld();
-          area(view * CELL_PIXELS, CELL_PIXELS, CELL_PIXELS);
+          area(view * cell, cell, cell);
           renderer.clear();
           renderer.render(scene, camera);
         }

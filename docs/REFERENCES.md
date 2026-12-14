@@ -502,6 +502,11 @@
 - `color(t) = a + b · cos(2π(c · t + d))`: `a` and `b` set brightness and contrast, `c` how many times the colors cycle, `d` the phase. A low `b` gives the soft range of Gris and Sable, a wide one No Man's Sky's punch.
 - *[Quilez, palettes](https://iquilezles.org/articles/palettes/) (text pasted by Dana). Read 2026-10-28.*
 
+**Far pictures of a plant from several views (impostors)** · Houdini Labs Impostor Texture, Unreal Impostor Baker · `method used`
+- A model is rendered from a ring of views into one atlas of color and normal frames, drawn far away instead of the mesh. Houdini's example uses 128 px frames; Unreal's baker fits about 170 px per frame in a 2048 atlas.
+- The size of each evolved form's own far pictures (128 px frames).
+- *[Houdini, Labs Impostor Texture](https://www.sidefx.com/docs/houdini/nodes/out/labs--impostor_texture.html) · [Unreal, Impostor Baker](https://dev.epicgames.com/documentation/en-us/unreal-engine/impostor-baker-plugin-in-unreal-engine). Searched 2026-12-14*
+
 **Distance fog as the biggest single improvement** · Shedworks, *Sable* · `reference`
 - Sable builds on flat shading by adding lighting, fog and lines; distant fog, tuned per biome, "had the biggest impact overall" and frames the day and night cycle.
 - *[Game Developer, how Shedworks refined the art of Sable](https://www.gamedeveloper.com/marketing/how-shedworks-refined-the-art-of-sable-in-pursuit-of-readability). Read 2026-10-28.*
@@ -704,6 +709,7 @@
 **The playbar under every view, a simulation's settings on its own node** · Houdini · `UX pattern used`
 - The playbar sits at the bottom of the window whatever pane is open; a simulation's settings live on its node, never on the playbar.
 - Used: the timeline under every section, minimized by default; it only changes the year, and Evolution stays in Biome as Erosion stays in its own section (`[S96]`).
+- Also used: Play waits on a key moment while its evolved forms build, as the playbar waits for each frame to cook when not in real time (`[S104]`).
 - *[Playbar](https://www.sidefx.com/docs/houdini/anim/playbar.html) · [Global animation options](https://www.sidefx.com/docs/houdini/ref/windows/global_anim_opts.html) · [DOP network](https://www.sidefx.com/docs/houdini/nodes/obj/dopnet.html). Read 2026-12-10*
 
 **A muted track stays listed, greyed out** · Unreal Engine, Sequencer · `UX pattern used`

@@ -28,6 +28,7 @@ import { frameProfiler } from '../scene/frameProfiler';
 import { LIFE_GRID_SIZE } from '../biome/lifeGrid';
 import type { PropSettings } from '../props/propSettings';
 import type { DebugView, LifeProgress } from './landChunk';
+import type { EraBuild } from '../vegetation/treeScatter';
 import { LIFE_SATURATION, landMiddleColor, lifeColors, rangeVector, geneOffset, type BiomeSettings, type Genome } from '../biome/plantTypes';
 import { ChunkPatchRenderer, type AdvanceChunkBase, type BakeChunkPatch } from './ChunkPatchRenderer';
 import { GroundCapture } from './groundCapture';
@@ -124,6 +125,7 @@ interface LandChunkCanvasProps {
   treeYear: number; // years trees have grown on their World Clock track
   propSettings: PropSettings; // rocks on the chunk (props/rockScatter.ts)
   onLifeProgress: (progress: LifeProgress | null) => void;
+  onEraBuild: (build: EraBuild | null) => void; // evolved tree forms being built, or null
   debugView: DebugView;
   // This patch's own real low and high, in raw elevation units — the color
   // ramp spans this range, not a guessed or fixed-anchor one. See
@@ -211,6 +213,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
     treeYear,
     propSettings,
     onLifeProgress,
+    onEraBuild,
     debugView,
     elevationMin,
     elevationMax,
@@ -266,6 +269,8 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
   // Read each frame by the patch renderer, so onFrame never goes stale.
   const onLifeProgressRef = useRef(onLifeProgress);
   onLifeProgressRef.current = onLifeProgress;
+  const onEraBuildRef = useRef(onEraBuild);
+  onEraBuildRef.current = onEraBuild;
   // Any prop change re-renders this component: a cheap "settings changed" signal for the walk map ([B168]).
   const settingsVersionRef = useRef(0);
   settingsVersionRef.current++;
@@ -641,6 +646,7 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       onLifeProgressRef.current({ share, secondsLeft: share > 0.05 ? Math.max(1, Math.round((elapsed / share) * (1 - share))) : null });
     };
     let lifeKey = '';
+    let eraBuildKey = ''; // the last evolved-forms progress passed up
     let lifeTimer: ReturnType<typeof setTimeout> | undefined;
     const upSun = new THREE.Vector3(0, 1, 0);
     // The grid's current state and its variants' visible genes (hue turn, brightness) into the chunk's uniforms.
@@ -809,7 +815,14 @@ export const LandChunkCanvas = forwardRef<LandChunkCanvasHandle, LandChunkCanvas
       rockScatter.update(rockRenderer, shownPatches, ground, perspectiveCamera, viewHeight, settings.propSettings);
       // Trees grow from the life grid, so they show only with the Biome on.
       if (settings.biome.enabled) {
-        treeScatter.update(rockRenderer, ground, perspectiveCamera, viewHeight, settings.biome.vegetation, settings.biome.treeSpecies, settings.landColor, lifeGrid, LIFE_GRID_SIZE, frameSeconds, atmosphereRef.current.wind, settings.propSettings.fadeWidth, settings.propSettings.drawDistance, settings.treeYear, settings.biome.mutationRate);
+        treeScatter.update(rockRenderer, ground, perspectiveCamera, viewHeight, settings.biome.vegetation, settings.biome.treeSpecies, settings.landColor, lifeGrid, LIFE_GRID_SIZE, frameSeconds, atmosphereRef.current.wind, settings.propSettings.fadeWidth, settings.propSettings.drawDistance, settings.treeYear, settings.biome.mutationRate, settings.biome.evolve);
+      }
+      // The evolved-forms progress, passed up only when it moves a whole percent, starts or ends.
+      const build = settings.biome.enabled ? treeScatter.eraBuild : null;
+      const buildKey = build ? `${Math.floor(build.share * 100)}|${build.label}|${build.secondsLeft}` : '';
+      if (buildKey !== eraBuildKey) {
+        eraBuildKey = buildKey;
+        onEraBuildRef.current(build);
       }
       const grass = settings.biome.vegetation.grass;
       const grassMap = settings.biome.enabled && grass.enabled ? treeScatter.densityMap(settings.biome.vegetation) : null;
