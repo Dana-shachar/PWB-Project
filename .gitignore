@@ -8,3 +8,7 @@ app/public/fonts/
 
 # Internal: the script that generates the architecture diagram
 docs/diagrams/build_architecture.py
+
+# Internal: page-width README diagrams and the docs navigation stamper
+docs/diagrams/build_readme_diagrams.py
+docs/build_nav.mjs

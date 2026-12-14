@@ -1,3 +1,24 @@
+<!-- nav:start -->
+[← 🎬 Demo plan](DEMO-PLAN.md) · [🏠 README](../README.md) · [🧵 Skirts bug →](SKIRTS-BUG.md)
+
+<details>
+<summary>📂 <b>All docs</b></summary>
+
+- [🏠 README](../README.md), start here: what the project is and how it works
+- [🗺️ Roadmap](ROADMAP.md), where it stands and what comes next
+- [📐 Spec](SPEC.md), what the system is, and the decisions behind it
+- [🐛 Issues](ISSUES.md), bugs, open and fixed
+- [🌿 Biome plan](BIOME-PLAN.md), life on the planet and how it evolves
+- [🎬 Demo plan](DEMO-PLAN.md), the final demo, act by act
+- **🏞️ River plan**, the chunk rivers (paused) *(you are here)*
+- [🧵 Skirts bug](SKIRTS-BUG.md), a solved case study, kept for its diagnostics
+- [📅 Weekly pushes](WEEKLY-PUSHES.md), the graded weekly reports
+- [📚 References](REFERENCES.md), every outside source and what was taken from it
+- [🧭 Code index](CODE-INDEX.md), where every part of the code lives
+
+</details>
+<!-- nav:end -->
+
 # 🏞️ River plan
 
 `Last updated: 2026-11-07`

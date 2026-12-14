@@ -1,84 +1,143 @@
+<!-- nav:start -->
+[🗺️ Roadmap →](docs/ROADMAP.md)
+
+<details>
+<summary>📂 <b>All docs</b></summary>
+
+- **🏠 README**, start here: what the project is and how it works *(you are here)*
+- [🗺️ Roadmap](docs/ROADMAP.md), where it stands and what comes next
+- [📐 Spec](docs/SPEC.md), what the system is, and the decisions behind it
+- [🐛 Issues](docs/ISSUES.md), bugs, open and fixed
+- [🌿 Biome plan](docs/BIOME-PLAN.md), life on the planet and how it evolves
+- [🎬 Demo plan](docs/DEMO-PLAN.md), the final demo, act by act
+- [🏞️ River plan](docs/RIVER-PLAN.md), the chunk rivers (paused)
+- [🧵 Skirts bug](docs/SKIRTS-BUG.md), a solved case study, kept for its diagnostics
+- [📅 Weekly pushes](docs/WEEKLY-PUSHES.md), the graded weekly reports
+- [📚 References](docs/REFERENCES.md), every outside source and what was taken from it
+- [🧭 Code index](docs/CODE-INDEX.md), where every part of the code lives
+
+</details>
+<!-- nav:end -->
+
 # Procedural World Building
 
-`Last updated: 2026-12-02`
+`Last updated: 2026-12-14`
 
-## 🌍 The project
+*A generator for alien planets and the life on them, built for Cornell Tech's DESIGN 6197/4197. It runs in the browser.*
 
-*What this is, the idea behind it, and what inspired it.*
-
-> 📌 **Concept:** A generator for alien planets and the life on them. You play creator: you set a planet's starting conditions, then watch what grows from them. Each planet works like an experiment, a way to discover worlds you wouldn't have imagined designing by hand.
-> - **The planet:** terrain from layers of noise, each masked to its own region, then eroded; a sea and lakes colored by depth, with waves and tides; a climate; an atmosphere of haze and clouds.
-> - **Life:** algae, moss, grass, shrubs and trees, placed where the planet's conditions allow. Every plant species is grown from its own set of genes, and its variants are mutations of them.
-> - **Time:** on the World Clock, trees and shrubs live in generations that are born, grow, age, die and are replaced.
-> - **Scale:** everything is procedural, from the whole planet down to a single plant at eye level, explored on foot in walk mode.
->
-> **Research question:** How can experimenting with a planet's initial conditions lead people to imagine and create worlds they would not have thought of on their own?
->
-> **Visual inspiration:** exploration games such as *No Man's Sky*, *Sable* and *Everything*, the invented worlds of books such as *Dune* and *Mission of Gravity*, and Karl Sims's *Panspermia*. The inspiration is aesthetic only; every source is in [`REFERENCES.md`](docs/REFERENCES.md).
->
-> **Next:** species that evolve from era to era, then animals.
-
-### 🤖 How it was made
-
-*Built with Claude Code, an AI coding assistant, under a fixed process.*
-
-- **Roles:** I set the concept, the design and every decision; Claude researched sources, proposed plans and wrote the code.
-- **The cycle:** every feature went plan → my approval → code → my test → docs → commit. Nothing was built before I approved it.
-- **Sourced, not invented:** every method had to come from a named paper, engine or tested code (all in [`REFERENCES.md`](docs/REFERENCES.md)). Guessed methods weren't allowed, and guessed numbers are flagged as tunable.
-- **Tested by eye and by measurement:** I judged every look in the app; performance problems were measured before they were fixed (the debug layers came from this).
-- **The docs are the record:** [`SPEC.md`](docs/SPEC.md) holds every decision and why, and [`ISSUES.md`](docs/ISSUES.md) every bug and its fix, so the project's history can be traced.
+![Walk mode by a lake on Flora: evolved trees and shrubs, ground plants and glowing fireflies under a lilac sky.](docs/screenshots/2026-12-14-walk-lake-evolved-forest.png)
+*Walking through an evolved forest by a lake, 2026-12-14.*
 
 ---
 
-Cornell Tech, DESIGN 6197/4197. A procedural tool for building alien planets and growing life on them, running in the browser: React, TypeScript and three.js, with the terrain, water, sky and plants generated in GLSL shaders on the graphics card, and planets saved to Firebase. This README is written for anyone with zero context on the project, what it is, and where everything lives. Kept up to date as the project changes, not a dated log.
+## 🌍 The project
 
-**To run it:** in `app/`, run `npm install`, then `npm run dev`, and open the address it prints (usually `http://localhost:5173`).
+> 📌 **Concept:** you play creator. You set a planet's starting conditions, then watch what grows from them. Each planet is an experiment, a way to find worlds you wouldn't have thought to design by hand.
 
-![Walk mode by a lake on Flora: evolved trees and shrubs, ground plants and glowing fireflies under a lilac sky.](docs/screenshots/2026-12-14-walk-lake-evolved-forest.png)
-*Current state, 2026-12-14: walking through an evolved forest by a lake.*
+**The loop**
+1. **Set the starting conditions:** terrain layers, climate and a color palette, or roll them at random.
+2. **The systems run:** the land erodes, water settles, and life grows where the conditions allow, then evolves over time.
+3. **Explore the result:** from the planet in orbit down to walking among its plants.
 
-![The whole app: section panels on both sides, the chunk in the middle, and the timeline below with the Trees bar running 5 million years in 5 key moments.](docs/screenshots/2026-12-14-app-timeline-5-million-years.png)
-*The app with the timeline open: trees evolve over 5 million years, marked at 5 key moments.*
+> [!NOTE]
+> **Research question:** how can experimenting with a planet's initial conditions lead people to imagine and create worlds they would not have thought of on their own?
 
-**The other docs, all in `docs/`, and when to open them:**
-> 🗺️ **[`ROADMAP.md`](docs/ROADMAP.md)**, current build status, organized by stage/feature. Start here to see what's done and what's next.
->
-> 📐 **[`SPEC.md`](docs/SPEC.md)**, what the system is: architecture and the decisions that define it.
->
-> 🐛 **[`ISSUES.md`](docs/ISSUES.md)**, what is broken, what was broken and why.
->
-> 🌿 **[`BIOME-PLAN.md`](docs/BIOME-PLAN.md)**, the plan for life on the planet: moss, grass, trees and how they evolve.
->
-> 🎬 **[`DEMO-PLAN.md`](docs/DEMO-PLAN.md)**, the final demo, act by act.
->
-> 🏞️ **[`RIVER-PLAN.md`](docs/RIVER-PLAN.md)**, the chunk rivers' build plan (paused).
->
-> 🧵 **[`SKIRTS-BUG.md`](docs/SKIRTS-BUG.md)**, a solved case study: the hillside "drips", with the diagnostics to reuse if they return.
->
-> 📅 **[`WEEKLY-PUSHES.md`](docs/WEEKLY-PUSHES.md)**, the syllabus's graded weekly report, chronological.
->
-> 🧭 **[`CODE-INDEX.md`](docs/CODE-INDEX.md)**, where every part of the code lives, by file and function name.
->
-> 📚 **[`REFERENCES.md`](docs/REFERENCES.md)**, every outside source the project relies on, grouped as conceptual, visual and computational.
+**What makes it procedural**
+- Nothing is placed by hand: every hill, lake, plant and color comes from rules, noise and simulation.
+- Plants are grown from genes, and their species adapt to where they live over millions of years.
+- Randomize rolls a few hidden drivers (how stormy, how thick the air) and derives the sliders from them, so a rolled world is coherent. Locked choices stay put.
+
+**What it generates, by scale**
+
+| scale | what is generated |
+|---|---|
+| 🪐 Planet | terrain from masked noise layers, erosion, seas and lakes, climate, haze, clouds and moons |
+| 🏔️ Region | a close-up chunk of the land, sharpening as you approach, with its own water and tides |
+| 🌿 Ground | moss and algae competing for space, grass, rocks, trees and shrubs |
+| 🌱 Plant | species grown from genes, seen one by one in the Tree view |
+| ⏳ Time | a timeline: generations that are born, age and die, and evolution by adaptation |
+
+---
+
+## 🖼️ A look around
+
+*One view of each system. Each one's story is in its weekly report.*
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/2026-11-01-cloud-world-from-orbit.png" alt="A water world from orbit, clouds along its tilted equator"><br><sub>A water world from orbit, clouds along its tilted equator</sub></td><td width="50%"><img src="docs/screenshots/2026-11-03-erosion-filter.png" alt="Erosion carving gullies and ridges across a continent"><br><sub>Erosion carving gullies and ridges across a continent</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/2026-11-01-river-network.png" alt="Rivers and lakes found from the eroded land"><br><sub>Rivers and lakes found from the eroded land</sub></td><td width="50%"><img src="docs/screenshots/2026-10-26-chunk-water.png" alt="A close-up chunk: waves, sun glints, shore foam"><br><sub>A close-up chunk: waves, sun glints, shore foam</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/2026-11-11-chunk-biome-evolution.png" alt="Moss and algae evolving on the ground"><br><sub>Moss and algae evolving on the ground</sub></td><td width="50%"><img src="docs/screenshots/2026-11-11-chunk-rocks.png" alt="Rocks placed by rule, in walk mode"><br><sub>Rocks placed by rule, in walk mode</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/2026-11-17-tree-view-trees-and-shrubs.png" alt="The Tree view: a planet's species, grown from genes"><br><sub>The Tree view: a planet's species, grown from genes</sub></td><td width="50%"><img src="docs/screenshots/2026-12-14-app-timeline-5-million-years.png" alt="The timeline: trees evolving over 5 million years"><br><sub>The timeline: trees evolving over 5 million years</sub></td></tr>
+</table>
+
+---
+
+## 🎨 Visual inspiration
+
+*A taste of the references; all of them, and what was taken from each, are in [`REFERENCES.md`](docs/REFERENCES.md).*
+
+The direction sits between No Man's Sky's bold alien palettes and Sable's soft, simple shapes. The concept leans on Ian Cheng's *Emissaries* (simulations that play themselves) and Karl Sims's *Panspermia* (evolved alien plants).
+
+<table>
+<tr><td width="33%"><img src="docs/references/nms-planet-collage.png" alt="<b>No Man's Sky</b>: one strong hue per planet"><br><sub><b>No Man's Sky</b>: one strong hue per planet</sub></td><td width="33%"><img src="docs/references/sable-violet-cliffs.png" alt="<b>Sable</b>: haze stacks the land in soft layers"><br><sub><b>Sable</b>: haze stacks the land in soft layers</sub></td><td width="33%"><img src="docs/references/gris-red-desert.png" alt="<b>Gris</b>: one hue in many values"><br><sub><b>Gris</b>: one hue in many values</sub></td></tr>
+<tr><td width="33%"><img src="docs/references/monument-valley-violet-shadows.png" alt="<b>Monument Valley</b>: unexpected shadow colors, here set by rule"><br><sub><b>Monument Valley</b>: unexpected shadow colors, here set by rule</sub></td><td width="33%"><img src="docs/references/nms-glowing-alien-flora.png" alt="<b>No Man's Sky</b>: alien plant forms, never Earth species"><br><sub><b>No Man's Sky</b>: alien plant forms, never Earth species</sub></td><td width="33%"><img src="docs/references/everything-objects.png" alt="<b>Everything</b>: one world, seen at every scale"><br><sub><b>Everything</b>: one world, seen at every scale</sub></td></tr>
+</table>
 
 ---
 
 ## 🏛️ How it works
 
-*Five layers, and every control travels down them in the same order.*
+*What the system does, then how the code carries it out.*
 
-You move a control in the interface. `App.tsx` passes it to that feature's own hook, which holds the new value. The planet view then recomputes the terrain on the graphics card, and the views redraw. The yellow path traces one example, a noise slider, all the way to the 3D planet.
+![What it does: starting conditions, terrain, water and air, life, time, then exploring, each stage feeding the next.](docs/diagrams/overview-2026-12-14.svg)
 
-![Architecture: the interface, the wiring in App.tsx, one hook per feature, the planet view that owns the heavy work, and the views on screen.](docs/diagrams/architecture-2026-12-14.svg)
+Every control takes the same route through the code: the interface, `App.tsx`, the feature's own hook, the planet view on the graphics card, then the screen. The yellow line follows a noise slider all the way to the 3D planet.
 
-For every function and the chains between files, open [`CODE-INDEX.md`](docs/CODE-INDEX.md).
+<p><img src="docs/diagrams/architecture-2026-12-14-part1.svg" alt="Layers 1 and 2: the interface and the wiring in App.tsx." width="100%"><br><img src="docs/diagrams/architecture-2026-12-14-part2.svg" alt="Layer 3: one hook per feature, and cloud storage." width="100%"><br><img src="docs/diagrams/architecture-2026-12-14-part3.svg" alt="Layers 4 and 5: the planet view and what is on screen." width="100%"></p>
 
-**Randomize with hidden drivers.** Randomize doesn't roll each slider on its own. It rolls a few hidden drivers (how stormy, how thick the air, how the clouds gather) and derives the related sliders from them, so a world comes out coherent: a stormy one is windy, cloudy and ragged at once.
-Locked colors stay put and the other colors are built around them, so you can keep what you like and reroll the rest ([`SPEC.md`](docs/SPEC.md), `[S45]`).
+*[The whole diagram in one piece](docs/diagrams/architecture-2026-12-14.svg). Every function is in [`CODE-INDEX.md`](docs/CODE-INDEX.md).*
 
 ---
 
-## 📦 Repo structure
+## 🤖 How it was made
+
+*Built with Claude Code*
+
+- **Roles:** 
+	- set the concept, the design and every decision; 
+	- Claude researched sources, proposed plans and wrote the code.
+- **The cycle:** 
+	- every feature went plan → my approval → code → my test → docs → commit. Nothing was built before I approved it.
+- **Sourced, not invented:** 
+	- every method had to come from a named paper, engine or tested code (all in [`REFERENCES.md`](docs/REFERENCES.md)). Guessed methods weren't allowed, and guessed numbers are flagged as tunable.
+- **Tested by eye and by measurement:** 
+	- I judged every look in the app; performance problems were measured before they were fixed (the debug layers came from this).
+- **The docs are the record:** 
+	- [`SPEC.md`](docs/SPEC.md) holds every decision and why, and [`ISSUES.md`](docs/ISSUES.md) every bug and its fix, so the project's history can be traced.
+
+---
+
+## 🧭 Find your way
+
+*Where to go for what. Every doc also opens with links to the others.*
+
+| I want to… | open |
+|---|---|
+| run the app | in `app/`: `npm install`, then `npm run dev`, then open the address it prints |
+| see what's done and what's next | [`ROADMAP.md`](docs/ROADMAP.md) |
+| understand a decision and why it was made | [`SPEC.md`](docs/SPEC.md) |
+| look up a bug, open or fixed | [`ISSUES.md`](docs/ISSUES.md) |
+| follow the plan for life on the planet | [`BIOME-PLAN.md`](docs/BIOME-PLAN.md) |
+| see the final demo's story | [`DEMO-PLAN.md`](docs/DEMO-PLAN.md) |
+| read the weekly reports | [`WEEKLY-PUSHES.md`](docs/WEEKLY-PUSHES.md) |
+| find a source | [`REFERENCES.md`](docs/REFERENCES.md) |
+| find where something lives in the code | [`CODE-INDEX.md`](docs/CODE-INDEX.md) |
+| the paused river plan, or a solved bug's diagnostics | [`RIVER-PLAN.md`](docs/RIVER-PLAN.md), [`SKIRTS-BUG.md`](docs/SKIRTS-BUG.md) |
+
+The stack: React, TypeScript and three.js, with the terrain, water, sky and plants drawn by GLSL shaders on the graphics card, and planets saved to Firebase. The repo doubles as an Obsidian vault.
+
+<details>
+<summary>📦 <b>Repo structure</b></summary>
 
 *The README sits at the root; every other doc lives in `docs/`. The whole repo doubles as an Obsidian vault.*
 
@@ -114,9 +173,10 @@ Locked colors stay put and the other colors are built around them, so you can ke
         └── projectSettings/  saving, loading and naming projects
 ```
 
----
+</details>
 
-## 🧩 Code organization conventions
+<details>
+<summary>🧩 <b>Code organization conventions</b></summary>
 
 *How the app is split up, and the rules in force.*
 
@@ -143,9 +203,12 @@ Related small pieces are grouped by the feature they serve, so one file can hold
 
 Three placements are worth knowing, because they look wrong otherwise:
 
-- **The gumball sits in `scene/`, not `ui/`.** It is an imperative class driven by the render loop rather than a React component, so it belongs with the Three.js code it is coupled to.
-- **`map/` is not nested under `planet/`**, even though it paints the planet's surface. It produces a texture the 3D scene consumes, which makes it its own subsystem rather than part of the planet.
-- **`firebase/` is named for the technology, `projectSettings/` for the feature.** One talks to the service; the other is what is built on it.
+- **The gumball sits in `scene/`, not `ui/`.** 
+	- It is an imperative class driven by the render loop rather than a React component, so it belongs with the Three.js code it is coupled to.
+- **`map/` is not nested under `planet/`** 
+	- even though it paints the planet's surface. It produces a texture the 3D scene consumes, which makes it its own subsystem rather than part of the planet.
+- **`firebase/` is named for the technology, `projectSettings/` for the feature.** 
+	- One talks to the service; the other is what is built on it.
 
 ### 🧵 `App.tsx` is a composition root
 
@@ -177,13 +240,7 @@ Shader source loads through Vite's `?raw` import rather than adding a GLSL plugi
 
 Colors, lighting and distances with no design rationale yet are greppable and tracked for the tokenization pass in Stage 14.
 
----
-
-## 📚 References and inspiration
-
-*Every outside source, with what was taken from it, lives in `REFERENCES.md`.*
-
-That covers the noise implementations used directly in the code, the methods behind the planet's terrain, and the tools and papers that shaped the pipeline's structure. Kept in one file so a source is cited once rather than repeated across docs.
+</details>
 
 ---
 

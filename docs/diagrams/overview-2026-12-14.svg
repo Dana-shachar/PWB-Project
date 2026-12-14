@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="742" viewBox="0 0 880 742" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M1,1 L7,4 L1,7" fill="none" stroke="#f3e7b3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrowAccent" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M1,1 L7,4 L1,7" fill="none" stroke="#e5c11f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .tag { fill: none; stroke: #e5c11f; stroke-width: 1.5; }
+      .tagText { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 14px; font-weight: 700; fill: #e5c11f; letter-spacing: 0.5px; }
+      .note { font-size: 13px; font-weight: 300; fill: #ffffff; }
+      .node rect { fill: #e5c11f; fill-opacity: 0.62; }
+      .hot rect { fill: #e5c11f; }
+      .out rect { fill: none; stroke: #e5c11f; stroke-width: 1.4; stroke-dasharray: 5 4; }
+      .title { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 15px; font-weight: 700; fill: #ffffff; }
+      .sub { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 11.5px; fill: #f3e7b3; }
+      .desc { font-size: 13px; fill: #ffffff; }
+      .hot .title, .hot .sub, .hot .desc { fill: #000000; }
+      .out .title { fill: #e5c11f; }
+      .flow { fill: none; stroke: #f3e7b3; stroke-opacity: 0.8; stroke-width: 1.6; stroke-linecap: round; marker-end: url(#arrow); }
+      .flowBoth { fill: none; stroke: #f3e7b3; stroke-opacity: 0.8; stroke-width: 1.6; marker-start: url(#arrow); marker-end: url(#arrow); }
+      .flowLine { fill: none; stroke: #f3e7b3; stroke-opacity: 0.8; stroke-width: 1.6; stroke-linecap: round; }
+      .route { fill: none; stroke: #e5c11f; stroke-width: 3; stroke-linecap: round; marker-end: url(#arrowAccent); }
+      .routeLine { fill: none; stroke: #e5c11f; stroke-width: 3; }
+      .sticky rect { fill: #e5c11f; fill-opacity: 0.9; }
+      .sticky text { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 11px; font-weight: 700; fill: #000000; }
+      .group { fill: #e5c11f; fill-opacity: 0.05; stroke: #e5c11f; stroke-opacity: 0.5; stroke-dasharray: 6 4; }
+      .stage { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 13px; font-weight: 700; fill: #e5c11f; }
+    </style>
+  </defs>
+  <rect width="880" height="742" fill="#000000"/>
+    <text x="20" y="34" class="tagText" style="font-size:20px">WHAT IT DOES</text>
+  <text x="20" y="58" class="note">Each stage feeds the next; change a starting condition and everything after it follows.</text>
+  <text x="20" y="92" class="stage">1 · STARTING CONDITIONS</text>
+  <text x="222.6" y="92" class="note">you set them, or roll them at random</text>
+  <g class="node"><rect x="20.0" y="104" width="201.0" height="52" rx="3"/>
+  <text x="120.5" y="134.5" class="title" text-anchor="middle">Noise layers, masks</text>
+  </g>
+  <g class="node"><rect x="233.0" y="104" width="201.0" height="52" rx="3"/>
+  <text x="333.5" y="134.5" class="title" text-anchor="middle">Painted heights</text>
+  </g>
+  <g class="node"><rect x="446.0" y="104" width="201.0" height="52" rx="3"/>
+  <text x="546.5" y="134.5" class="title" text-anchor="middle">Climate</text>
+  </g>
+  <g class="node"><rect x="659.0" y="104" width="201.0" height="52" rx="3"/>
+  <text x="759.5" y="134.5" class="title" text-anchor="middle">Color palette</text>
+  </g>
+  <path d="M440,160 V180" class="flow"/>
+  <text x="20" y="204" class="stage">2 · TERRAIN</text>
+  <text x="124.19999999999999" y="204" class="note">the land takes shape</text>
+  <g class="node"><rect x="20.0" y="216" width="272.0" height="52" rx="3"/>
+  <text x="156.0" y="246.5" class="title" text-anchor="middle">Height bake on the GPU</text>
+  </g>
+  <g class="node"><rect x="304.0" y="216" width="272.0" height="52" rx="3"/>
+  <text x="440.0" y="246.5" class="title" text-anchor="middle">Erosion</text>
+  </g>
+  <g class="node"><rect x="588.0" y="216" width="272.0" height="52" rx="3"/>
+  <text x="724.0" y="246.5" class="title" text-anchor="middle">Rock on steep slopes</text>
+  </g>
+  <path d="M440,272 V292" class="flow"/>
+  <text x="20" y="316" class="stage">3 · WATER AND AIR</text>
+  <text x="173.39999999999998" y="316" class="note">the planet gets a surface</text>
+  <g class="node"><rect x="20.0" y="328" width="272.0" height="52" rx="3"/>
+  <text x="156.0" y="358.5" class="title" text-anchor="middle">Sea and lakes</text>
+  </g>
+  <g class="node"><rect x="304.0" y="328" width="272.0" height="52" rx="3"/>
+  <text x="440.0" y="358.5" class="title" text-anchor="middle">Waves and tides</text>
+  </g>
+  <g class="node"><rect x="588.0" y="328" width="272.0" height="52" rx="3"/>
+  <text x="724.0" y="358.5" class="title" text-anchor="middle">Haze, clouds, moons</text>
+  </g>
+  <path d="M440,384 V404" class="flow"/>
+  <text x="20" y="428" class="stage">4 · LIFE</text>
+  <text x="99.6" y="428" class="note">grows where conditions allow</text>
+  <g class="node"><rect x="20.0" y="440" width="201.0" height="52" rx="3"/>
+  <text x="120.5" y="470.5" class="title" text-anchor="middle">Moss and algae</text>
+  </g>
+  <g class="node"><rect x="233.0" y="440" width="201.0" height="52" rx="3"/>
+  <text x="333.5" y="470.5" class="title" text-anchor="middle">Grass</text>
+  </g>
+  <g class="node"><rect x="446.0" y="440" width="201.0" height="52" rx="3"/>
+  <text x="546.5" y="470.5" class="title" text-anchor="middle">Trees and shrubs</text>
+  </g>
+  <g class="node"><rect x="659.0" y="440" width="201.0" height="52" rx="3"/>
+  <text x="759.5" y="470.5" class="title" text-anchor="middle">Rocks</text>
+  </g>
+  <path d="M440,496 V516" class="flow"/>
+  <text x="20" y="540" class="stage">5 · TIME</text>
+  <text x="99.6" y="540" class="note">the timeline plays it out</text>
+  <g class="hot"><rect x="20.0" y="552" width="272.0" height="52" rx="3"/>
+  <text x="156.0" y="582.5" class="title" text-anchor="middle">Generations: born, age, die</text>
+  </g>
+  <g class="hot"><rect x="304.0" y="552" width="272.0" height="52" rx="3"/>
+  <text x="440.0" y="582.5" class="title" text-anchor="middle">Evolution by adaptation</text>
+  </g>
+  <g class="hot"><rect x="588.0" y="552" width="272.0" height="52" rx="3"/>
+  <text x="724.0" y="582.5" class="title" text-anchor="middle">Millions of years</text>
+  </g>
+  <path d="M440,608 V628" class="flow"/>
+  <text x="20" y="652" class="stage">6 · EXPLORE</text>
+  <text x="124.19999999999999" y="652" class="note">from orbit down to one plant</text>
+  <g class="node"><rect x="20.0" y="664" width="201.0" height="52" rx="3"/>
+  <text x="120.5" y="694.5" class="title" text-anchor="middle">The planet from orbit</text>
+  </g>
+  <g class="node"><rect x="233.0" y="664" width="201.0" height="52" rx="3"/>
+  <text x="333.5" y="694.5" class="title" text-anchor="middle">A close-up chunk</text>
+  </g>
+  <g class="node"><rect x="446.0" y="664" width="201.0" height="52" rx="3"/>
+  <text x="546.5" y="694.5" class="title" text-anchor="middle">Walk mode</text>
+  </g>
+  <g class="node"><rect x="659.0" y="664" width="201.0" height="52" rx="3"/>
+  <text x="759.5" y="694.5" class="title" text-anchor="middle">The Tree view</text>
+  </g>
+</svg>

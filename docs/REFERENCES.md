@@ -1,3 +1,24 @@
+<!-- nav:start -->
+[← 📅 Weekly pushes](WEEKLY-PUSHES.md) · [🏠 README](../README.md) · [🧭 Code index →](CODE-INDEX.md)
+
+<details>
+<summary>📂 <b>All docs</b></summary>
+
+- [🏠 README](../README.md), start here: what the project is and how it works
+- [🗺️ Roadmap](ROADMAP.md), where it stands and what comes next
+- [📐 Spec](SPEC.md), what the system is, and the decisions behind it
+- [🐛 Issues](ISSUES.md), bugs, open and fixed
+- [🌿 Biome plan](BIOME-PLAN.md), life on the planet and how it evolves
+- [🎬 Demo plan](DEMO-PLAN.md), the final demo, act by act
+- [🏞️ River plan](RIVER-PLAN.md), the chunk rivers (paused)
+- [🧵 Skirts bug](SKIRTS-BUG.md), a solved case study, kept for its diagnostics
+- [📅 Weekly pushes](WEEKLY-PUSHES.md), the graded weekly reports
+- **📚 References**, every outside source and what was taken from it *(you are here)*
+- [🧭 Code index](CODE-INDEX.md), where every part of the code lives
+
+</details>
+<!-- nav:end -->
+
 # 📚 References
 
 `Last updated: 2026-12-14`

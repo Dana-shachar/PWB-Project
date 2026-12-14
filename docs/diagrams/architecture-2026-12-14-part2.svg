@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="350" viewBox="0 0 880 350" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M1,1 L7,4 L1,7" fill="none" stroke="#f3e7b3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrowAccent" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M1,1 L7,4 L1,7" fill="none" stroke="#e5c11f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .tag { fill: none; stroke: #e5c11f; stroke-width: 1.5; }
+      .tagText { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 14px; font-weight: 700; fill: #e5c11f; letter-spacing: 0.5px; }
+      .note { font-size: 13px; font-weight: 300; fill: #ffffff; }
+      .node rect { fill: #e5c11f; fill-opacity: 0.62; }
+      .hot rect { fill: #e5c11f; }
+      .out rect { fill: none; stroke: #e5c11f; stroke-width: 1.4; stroke-dasharray: 5 4; }
+      .title { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 15px; font-weight: 700; fill: #ffffff; }
+      .sub { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 11.5px; fill: #f3e7b3; }
+      .desc { font-size: 13px; fill: #ffffff; }
+      .hot .title, .hot .sub, .hot .desc { fill: #000000; }
+      .out .title { fill: #e5c11f; }
+      .flow { fill: none; stroke: #f3e7b3; stroke-opacity: 0.8; stroke-width: 1.6; stroke-linecap: round; marker-end: url(#arrow); }
+      .flowBoth { fill: none; stroke: #f3e7b3; stroke-opacity: 0.8; stroke-width: 1.6; marker-start: url(#arrow); marker-end: url(#arrow); }
+      .flowLine { fill: none; stroke: #f3e7b3; stroke-opacity: 0.8; stroke-width: 1.6; stroke-linecap: round; }
+      .route { fill: none; stroke: #e5c11f; stroke-width: 3; stroke-linecap: round; marker-end: url(#arrowAccent); }
+      .routeLine { fill: none; stroke: #e5c11f; stroke-width: 3; }
+      .sticky rect { fill: #e5c11f; fill-opacity: 0.9; }
+      .sticky text { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 11px; font-weight: 700; fill: #000000; }
+      .group { fill: #e5c11f; fill-opacity: 0.05; stroke: #e5c11f; stroke-opacity: 0.5; stroke-dasharray: 6 4; }
+      .stage { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 13px; font-weight: 700; fill: #e5c11f; }
+    </style>
+  </defs>
+  <rect width="880" height="350" fill="#000000"/>
+    <rect x="20" y="14" width="166" height="28" rx="3" class="tag"/>
+  <text x="31" y="33" class="tagText">3  FEATURE STATE</text>
+  <text x="200" y="33" class="note">one hook per feature, each in its own folder</text>
+  <path d="M440,0 V58" class="route"/>
+  <rect x="12" y="62" width="856" height="176" rx="4" class="group"/>
+  <g class="hot"><rect x="20.0" y="72" width="201.0" height="74" rx="3"/>
+  <text x="120.5" y="97.5" class="title" text-anchor="middle">Noise layers</text>
+  <text x="120.5" y="114.5" class="sub" text-anchor="middle">noiseLayers.ts</text>
+  <text x="120.5" y="130.5" class="desc" text-anchor="middle">the layer list</text>
+  </g>
+  <g class="node"><rect x="233.0" y="72" width="201.0" height="74" rx="3"/>
+  <text x="333.5" y="97.5" class="title" text-anchor="middle">Paint strokes</text>
+  <text x="333.5" y="114.5" class="sub" text-anchor="middle">2Dbrush.ts</text>
+  <text x="333.5" y="130.5" class="desc" text-anchor="middle">brush log, undo</text>
+  </g>
+  <g class="node"><rect x="446.0" y="72" width="201.0" height="74" rx="3"/>
+  <text x="546.5" y="97.5" class="title" text-anchor="middle">Planet</text>
+  <text x="546.5" y="114.5" class="sub" text-anchor="middle">planetControls.ts</text>
+  <text x="546.5" y="130.5" class="desc" text-anchor="middle">ramps, detail, water</text>
+  </g>
+  <g class="node"><rect x="659.0" y="72" width="201.0" height="74" rx="3"/>
+  <text x="759.5" y="97.5" class="title" text-anchor="middle">Lighting</text>
+  <text x="759.5" y="114.5" class="sub" text-anchor="middle">sceneControls.ts</text>
+  <text x="759.5" y="130.5" class="desc" text-anchor="middle">light, grid</text>
+  </g>
+  <g class="node"><rect x="20.0" y="156" width="201.0" height="74" rx="3"/>
+  <text x="120.5" y="181.5" class="title" text-anchor="middle">Chunk</text>
+  <text x="120.5" y="198.5" class="sub" text-anchor="middle">landChunk.ts</text>
+  <text x="120.5" y="214.5" class="desc" text-anchor="middle">spot, view mode</text>
+  </g>
+  <g class="node"><rect x="233.0" y="156" width="201.0" height="74" rx="3"/>
+  <text x="333.5" y="181.5" class="title" text-anchor="middle">Erosion</text>
+  <text x="333.5" y="198.5" class="sub" text-anchor="middle">erosionControls</text>
+  <text x="333.5" y="214.5" class="desc" text-anchor="middle">settings, runs</text>
+  </g>
+  <g class="node"><rect x="446.0" y="156" width="201.0" height="74" rx="3"/>
+  <text x="546.5" y="181.5" class="title" text-anchor="middle">Life</text>
+  <text x="546.5" y="198.5" class="sub" text-anchor="middle">vegetation/</text>
+  <text x="546.5" y="214.5" class="desc" text-anchor="middle">forests, evolution</text>
+  </g>
+  <g class="node"><rect x="659.0" y="156" width="201.0" height="74" rx="3"/>
+  <text x="759.5" y="181.5" class="title" text-anchor="middle">Saving</text>
+  <text x="759.5" y="198.5" class="sub" text-anchor="middle">saveProject.ts</text>
+  <text x="759.5" y="214.5" class="desc" text-anchor="middle">autosave, templates</text>
+  </g>
+  <g class="out"><rect x="640" y="270" width="220" height="60" rx="3"/>
+  <text x="750.0" y="288.5" class="title" text-anchor="middle">Cloud storage</text>
+  <text x="750.0" y="305.5" class="sub" text-anchor="middle">firebase/</text>
+  <text x="750.0" y="321.5" class="desc" text-anchor="middle">saved projects</text>
+  </g>
+  <path d="M759.5,242 V266" class="flowBoth"/>
+  <path d="M440,238 V350" class="routeLine"/>
+</svg>

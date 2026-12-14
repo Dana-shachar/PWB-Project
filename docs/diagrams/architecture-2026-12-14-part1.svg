@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="430" viewBox="0 0 880 430" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M1,1 L7,4 L1,7" fill="none" stroke="#f3e7b3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrowAccent" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M1,1 L7,4 L1,7" fill="none" stroke="#e5c11f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .tag { fill: none; stroke: #e5c11f; stroke-width: 1.5; }
+      .tagText { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 14px; font-weight: 700; fill: #e5c11f; letter-spacing: 0.5px; }
+      .note { font-size: 13px; font-weight: 300; fill: #ffffff; }
+      .node rect { fill: #e5c11f; fill-opacity: 0.62; }
+      .hot rect { fill: #e5c11f; }
+      .out rect { fill: none; stroke: #e5c11f; stroke-width: 1.4; stroke-dasharray: 5 4; }
+      .title { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 15px; font-weight: 700; fill: #ffffff; }
+      .sub { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 11.5px; fill: #f3e7b3; }
+      .desc { font-size: 13px; fill: #ffffff; }
+      .hot .title, .hot .sub, .hot .desc { fill: #000000; }
+      .out .title { fill: #e5c11f; }
+      .flow { fill: none; stroke: #f3e7b3; stroke-opacity: 0.8; stroke-width: 1.6; stroke-linecap: round; marker-end: url(#arrow); }
+      .flowBoth { fill: none; stroke: #f3e7b3; stroke-opacity: 0.8; stroke-width: 1.6; marker-start: url(#arrow); marker-end: url(#arrow); }
+      .flowLine { fill: none; stroke: #f3e7b3; stroke-opacity: 0.8; stroke-width: 1.6; stroke-linecap: round; }
+      .route { fill: none; stroke: #e5c11f; stroke-width: 3; stroke-linecap: round; marker-end: url(#arrowAccent); }
+      .routeLine { fill: none; stroke: #e5c11f; stroke-width: 3; }
+      .sticky rect { fill: #e5c11f; fill-opacity: 0.9; }
+      .sticky text { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 11px; font-weight: 700; fill: #000000; }
+      .group { fill: #e5c11f; fill-opacity: 0.05; stroke: #e5c11f; stroke-opacity: 0.5; stroke-dasharray: 6 4; }
+      .stage { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 13px; font-weight: 700; fill: #e5c11f; }
+    </style>
+  </defs>
+  <rect width="880" height="430" fill="#000000"/>
+    <text x="20" y="34" class="tagText" style="font-size:20px">HOW IT WORKS</text>
+  <text x="20" y="60" class="note">Every control takes the same route down five layers. <tspan fill="#e5c11f" font-weight="700">The yellow line</tspan> follows one: a noise slider.</text>
+  <rect x="20" y="84" width="130" height="28" rx="3" class="tag"/>
+  <text x="31" y="103" class="tagText">1  INTERFACE</text>
+  <text x="164" y="103" class="note">what you click and drag, in ui/</text>
+  <rect x="12" y="120" width="856" height="176" rx="4" class="group"/>
+  <g class="node"><rect x="20.0" y="130" width="272.0" height="74" rx="3"/>
+  <text x="156.0" y="155.5" class="title" text-anchor="middle">Left panel</text>
+  <text x="156.0" y="172.5" class="sub" text-anchor="middle">Panel.tsx</text>
+  <text x="156.0" y="188.5" class="desc" text-anchor="middle">project, scene, planet</text>
+  </g>
+  <g class="hot"><rect x="304.0" y="130" width="272.0" height="74" rx="3"/>
+  <text x="440.0" y="155.5" class="title" text-anchor="middle">Layer controls</text>
+  <text x="440.0" y="172.5" class="sub" text-anchor="middle">NoisePanel</text>
+  <text x="440.0" y="188.5" class="desc" text-anchor="middle">noise sliders, masks</text>
+  </g>
+  <g class="node"><rect x="588.0" y="130" width="272.0" height="74" rx="3"/>
+  <text x="724.0" y="155.5" class="title" text-anchor="middle">Color ramp</text>
+  <text x="724.0" y="172.5" class="sub" text-anchor="middle">ColorRampEditor</text>
+  <text x="724.0" y="188.5" class="desc" text-anchor="middle">colors by elevation</text>
+  </g>
+  <g class="node"><rect x="20.0" y="214" width="272.0" height="74" rx="3"/>
+  <text x="156.0" y="239.5" class="title" text-anchor="middle">Life</text>
+  <text x="156.0" y="256.5" class="sub" text-anchor="middle">BiomePanel, Tree view</text>
+  <text x="156.0" y="272.5" class="desc" text-anchor="middle">moss, trees, grass</text>
+  </g>
+  <g class="node"><rect x="304.0" y="214" width="272.0" height="74" rx="3"/>
+  <text x="440.0" y="239.5" class="title" text-anchor="middle">Timeline</text>
+  <text x="440.0" y="256.5" class="sub" text-anchor="middle">WorldClockDock</text>
+  <text x="440.0" y="272.5" class="desc" text-anchor="middle">the year: play, scrub</text>
+  </g>
+  <g class="node"><rect x="588.0" y="214" width="272.0" height="74" rx="3"/>
+  <text x="724.0" y="239.5" class="title" text-anchor="middle">Camera</text>
+  <text x="724.0" y="256.5" class="sub" text-anchor="middle">Gumball</text>
+  <text x="724.0" y="272.5" class="desc" text-anchor="middle">move and zoom</text>
+  </g>
+  <path d="M440,296 V336" class="route"/>
+  <rect x="20" y="310" width="103" height="28" rx="3" class="tag"/>
+  <text x="31" y="329" class="tagText">2  WIRING</text>
+  <text x="137" y="329" class="note">one file connects it all</text>
+  <g class="hot"><rect x="20" y="340" width="840" height="60" rx="3"/>
+  <text x="440.0" y="358.5" class="title" text-anchor="middle">Connects everything</text>
+  <text x="440.0" y="375.5" class="sub" text-anchor="middle">App.tsx</text>
+  <text x="440.0" y="391.5" class="desc" text-anchor="middle">calls each feature's hook, hands results to panels and views</text>
+  </g>
+  <path d="M440,400 V430" class="routeLine"/>
+</svg>

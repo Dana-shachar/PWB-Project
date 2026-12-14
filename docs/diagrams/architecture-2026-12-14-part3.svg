@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="450" viewBox="0 0 880 450" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M1,1 L7,4 L1,7" fill="none" stroke="#f3e7b3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrowAccent" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M1,1 L7,4 L1,7" fill="none" stroke="#e5c11f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .tag { fill: none; stroke: #e5c11f; stroke-width: 1.5; }
+      .tagText { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 14px; font-weight: 700; fill: #e5c11f; letter-spacing: 0.5px; }
+      .note { font-size: 13px; font-weight: 300; fill: #ffffff; }
+      .node rect { fill: #e5c11f; fill-opacity: 0.62; }
+      .hot rect { fill: #e5c11f; }
+      .out rect { fill: none; stroke: #e5c11f; stroke-width: 1.4; stroke-dasharray: 5 4; }
+      .title { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 15px; font-weight: 700; fill: #ffffff; }
+      .sub { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 11.5px; fill: #f3e7b3; }
+      .desc { font-size: 13px; fill: #ffffff; }
+      .hot .title, .hot .sub, .hot .desc { fill: #000000; }
+      .out .title { fill: #e5c11f; }
+      .flow { fill: none; stroke: #f3e7b3; stroke-opacity: 0.8; stroke-width: 1.6; stroke-linecap: round; marker-end: url(#arrow); }
+      .flowBoth { fill: none; stroke: #f3e7b3; stroke-opacity: 0.8; stroke-width: 1.6; marker-start: url(#arrow); marker-end: url(#arrow); }
+      .flowLine { fill: none; stroke: #f3e7b3; stroke-opacity: 0.8; stroke-width: 1.6; stroke-linecap: round; }
+      .route { fill: none; stroke: #e5c11f; stroke-width: 3; stroke-linecap: round; marker-end: url(#arrowAccent); }
+      .routeLine { fill: none; stroke: #e5c11f; stroke-width: 3; }
+      .sticky rect { fill: #e5c11f; fill-opacity: 0.9; }
+      .sticky text { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 11px; font-weight: 700; fill: #000000; }
+      .group { fill: #e5c11f; fill-opacity: 0.05; stroke: #e5c11f; stroke-opacity: 0.5; stroke-dasharray: 6 4; }
+      .stage { font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 13px; font-weight: 700; fill: #e5c11f; }
+    </style>
+  </defs>
+  <rect width="880" height="450" fill="#000000"/>
+    <rect x="20" y="14" width="148" height="28" rx="3" class="tag"/>
+  <text x="31" y="33" class="tagText">4  PLANET VIEW</text>
+  <text x="182" y="33" class="note">the hub, SceneCanvas.tsx</text>
+  <path d="M440,0 V58 H120.5" class="routeLine"/>
+  <path d="M120.5,58 V76" class="route"/>
+  <g class="hot"><rect x="20.0" y="80" width="201.0" height="84" rx="3"/>
+  <text x="120.5" y="102.5" class="title" text-anchor="middle">Heightmap bake</text>
+  <text x="120.5" y="119.5" class="sub" text-anchor="middle">heightmap.ts</text>
+  <text x="120.5" y="135.5" class="desc" text-anchor="middle">layers and strokes</text>
+  <text x="120.5" y="151.5" class="desc" text-anchor="middle">into heights</text>
+  </g>
+  <g class="hot"><rect x="233.0" y="80" width="201.0" height="84" rx="3"/>
+  <text x="333.5" y="102.5" class="title" text-anchor="middle">Planet patches</text>
+  <text x="333.5" y="119.5" class="sub" text-anchor="middle">PlanetPatch…</text>
+  <text x="333.5" y="135.5" class="desc" text-anchor="middle">finer near camera,</text>
+  <text x="333.5" y="151.5" class="desc" text-anchor="middle">cached far</text>
+  </g>
+  <g class="node"><rect x="446.0" y="80" width="201.0" height="84" rx="3"/>
+  <text x="546.5" y="102.5" class="title" text-anchor="middle">Erosion</text>
+  <text x="546.5" y="119.5" class="sub" text-anchor="middle">erosionEngine</text>
+  <text x="546.5" y="135.5" class="desc" text-anchor="middle">water wears land</text>
+  <text x="546.5" y="151.5" class="desc" text-anchor="middle">(paused)</text>
+  </g>
+  <g class="node"><rect x="659.0" y="80" width="201.0" height="84" rx="3"/>
+  <text x="759.5" y="102.5" class="title" text-anchor="middle">Planet water</text>
+  <text x="759.5" y="119.5" class="sub" text-anchor="middle">rivers/</text>
+  <text x="759.5" y="135.5" class="desc" text-anchor="middle">lakes, the</text>
+  <text x="759.5" y="151.5" class="desc" text-anchor="middle">water map</text>
+  </g>
+  <path d="M221.0,122.0 H229.0" class="route"/>
+  <rect x="20" y="196" width="130" height="28" rx="3" class="tag"/>
+  <text x="31" y="215" class="tagText">5  ON SCREEN</text>
+  <text x="164" y="215" class="note"></text>
+  <g class="node"><rect x="20.0" y="240" width="201.0" height="84" rx="3"/>
+  <text x="120.5" y="262.5" class="title" text-anchor="middle">2D noise map</text>
+  <text x="120.5" y="279.5" class="sub" text-anchor="middle">MapView.tsx</text>
+  <text x="120.5" y="295.5" class="desc" text-anchor="middle">paint here,</text>
+  <text x="120.5" y="311.5" class="desc" text-anchor="middle">strokes go back</text>
+  </g>
+  <g class="hot"><rect x="233.0" y="240" width="201.0" height="84" rx="3"/>
+  <text x="333.5" y="270.5" class="title" text-anchor="middle">3D planet</text>
+  <text x="333.5" y="287.5" class="sub" text-anchor="middle">SceneCanvas.tsx</text>
+  <text x="333.5" y="303.5" class="desc" text-anchor="middle">orbit and zoom</text>
+  </g>
+  <g class="node"><rect x="446.0" y="240" width="414.0" height="84" rx="3"/>
+  <text x="653.0" y="270.5" class="title" text-anchor="middle">Close-up chunk</text>
+  <text x="653.0" y="287.5" class="sub" text-anchor="middle">LandChunkCanvas</text>
+  <text x="653.0" y="303.5" class="desc" text-anchor="middle">terrain, water, life, walk mode</text>
+  </g>
+  <path d="M187.0,168 V236" class="flowBoth"/>
+  <path d="M333.5,164 V236" class="route"/>
+  <path d="M546.5,164 V236" class="flow"/>
+  <path d="M759.5,164 V236" class="flow"/>
+  <g class="node"><rect x="20" y="338" width="840" height="40" rx="3"/>
+  <text x="440.0" y="362.5" class="title" text-anchor="middle">One shared renderer draws planet, chunk and Tree view</text>
+  </g>
+  <text x="20" y="412" class="note">Each box: what it does, then the file it lives in. Every function is in CODE-INDEX.md.</text>
+</svg>
