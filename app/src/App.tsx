@@ -26,7 +26,7 @@ import { randomClimate } from './atmosphere/atmosphereSettings';
 import { ErosionPanel } from './ui/panels/ErosionPanel';
 import { erosionTrack, useErosionAtYear } from './erosion/erosionClock';
 import { spanTracks, trackEnd, useWorldClock, type ClockTrack } from './clock/worldClock';
-import { LIFESPAN_YEARS } from './vegetation/plantEvolution';
+import { KEY_MOMENTS } from './vegetation/plantEvolution';
 import { WorldClockDock } from './clock/WorldClockDock';
 import { TreeViewCanvas } from './trees/TreeViewCanvas';
 import { landMiddleColor } from './biome/plantTypes';
@@ -248,14 +248,14 @@ function App({ onDemoReady }: AppProps = {}) {
           start: vegetation.treesStart,
           length: vegetation.treesYears,
           minLength: 1,
-          maxLength: 1_000_000,
+          maxLength: 5_000_000, // evolution over millions of years (BIOME-PLAN stage 6)
           setLength: (treesYears: number) => planetControls.updateBiome({ vegetation: { ...vegetation, treesYears } }),
           cachedRanges: [],
           stale: false,
           // Evolved forms being built for the key moment at the playhead: Play waits for them (WorldClockDock.tsx).
           progress: landChunk.eraBuild ? { toYear: Math.min(Math.max(worldClock.year ?? 0, vegetation.treesStart), vegetation.treesStart + vegetation.treesYears), share: landChunk.eraBuild.share, secondsLeft: landChunk.eraBuild.secondsLeft, label: landChunk.eraBuild.label } : null,
           // A mark per tree era: each generation born after one carries newly mutated genes (plantEvolution.ts).
-          marks: Array.from({ length: Math.min(200, Math.floor(vegetation.treesYears / LIFESPAN_YEARS)) }, (_, i) => vegetation.treesStart + (i + 1) * LIFESPAN_YEARS),
+          marks: Array.from({ length: KEY_MOMENTS }, (_, i) => vegetation.treesStart + ((i + 1) * vegetation.treesYears) / KEY_MOMENTS), // where evolved forms change
           about: 'Trees and shrubs: they sprout, grow, age, die and are replaced. Each mark starts a new era, where their genes mutate',
           offNote: !planetControls.biome.enabled ? 'Biome is off: turn it on in the left menu' : !(vegetation.trees.enabled || vegetation.shrubs.enabled) ? 'Trees and shrubs are off: turn them on in Biome' : undefined,
         }],

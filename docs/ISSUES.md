@@ -11,11 +11,11 @@
 > Bugs only. Architecture and the decisions behind it are in `SPEC.md`. Status by stage is in `ROADMAP.md`.
 
 ```
-🔴 Open      19
+🔴 Open      22
 🟡 Partial   26
 ❓ Decision   2
 📋 Tracked    4
-✅ Fixed     58
+✅ Fixed     59
 ```
 
 <details>
@@ -1876,6 +1876,23 @@ IDs are assigned in date order and never reused, so a reference stays valid once
 ### [B254] Two different trunks fade at one spot · `minor`
 **🔴 Open, unmeasured** · **Where:** suspects a detail-level change (`LOD_CROSS_FADE`) or a generation turnover (`ageTo`) in `vegetation/treeScatter.ts`
 - Dana, 2026-12-14: a dotted fade between two different trunks standing at one spot.
+
+### [B255] Play slowed at each key moment, to 5 frames a second · `blocks work`
+**✅ Fixed:** 2026-12-14 · **Found:** 2026-12-14 · **Where:** `shown`, `variantAt` in `vegetation/treeEvolutionRunner.ts`
+- Measured: each year step took about 7 ms before the first key moment and 110 to 180 ms after it, with 20,500 plants. Each plant re-added its species' cover over all 1,024 cells to pick its form, every step.
+- Fixed: each species' shown forms per key moment are worked out once when a run finishes (`shownCache`). Not remeasured.
+
+### [B256] The 30-form cap doesn't limit memory · `wrong but workable`
+**🔴 Open** · **Where:** `syncEras`, `MAX_ERA_BUILDS` in `vegetation/treeScatter.ts`
+- Measured: 45 forms kept at one moment and memory from 290 MB to about 1 GB; the cap only drops forms no plant wants now. Planned fix: keep only the current key moment's forms and the previous moment's stand-ins, the cap removed.
+
+### [B257] Dark stripes across trees and ground in walk mode · `wrong but workable`
+**🔴 Open, unmeasured** · **Where:** suspects the sun shadow (acne or the baked area's edge) or a stale bake holding pre-evolution forms
+- Dana, 2026-12-14: thin dark bands at one height cutting through trunks, leaves and grass.
+
+### [B258] The timeline can't be dragged to millions of years · `wrong but workable`
+**🔴 Open** · **Where:** `clock/WorldClockDock.tsx`
+- The view zooms out only to the longest track, so a bar's end can be dragged a few thousand years at most; a long end can only be typed in Ends at year. Planned: the view zooms out while a bar's end is dragged past the edge.
 
 ## 🏗️ Architecture
 

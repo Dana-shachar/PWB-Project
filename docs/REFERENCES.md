@@ -196,9 +196,29 @@
 **Precision far from the origin** · eye-relative positions · `method used`
 - Float32 on the GPU loses small differences at large coordinates; computing positions relative to the eye keeps them small (three.js's flat shading uses the view position; AGI's "Precisions, Precisions" for the general method). Fixed the rocks' speckled faces (`[B183]`).
 
+**Plant height as an arms race for light** · Falster and Westoby 2003 · `method used`
+- Being tall pays only against tall neighbors (a game); height costs stem to build.
+- Used: taller variants shade shorter ones; height raises water need (`[S104]`).
+- *Falster and Westoby, Trends in Ecology & Evolution 18(7), 2003. [PDF](https://dmorris.lakeheadu.ca/Plantstrategies107.pdf). Search summary 2026-12-14*
+
+**Leaf size follows climate** · Wright et al. 2017 · `method used`
+- Leaves are big where warm and wet, small where nights are cold (frost) or where it is dry and sunny, from 7,670 species.
+- Used: big leaves need warmth and water (`[S104]`).
+- *Wright et al., Science 357, 2017. [Record](https://ri.conicet.gov.ar/handle/11336/34061). Search summary 2026-12-14*
+
+**Crown shape by latitude, light and crowding** · Lindh et al. 2018; Wageningen 2014 · `method used`
+- Narrow, tall crowns where the sun is low or growth poor, wide and top-heavy where strong; a flat top catches most light but breaks under snow and wind; crowding favors a higher crown base.
+- Used: wide and irregular crowns win in the open, narrow ones with a high base in a crowd, hanging limbs on cold ground (`[S104]`).
+- *[Lindh et al. 2018](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6144995/) · [Crown depth as a result of evolutionary games](https://research.wur.nl/en/publications/crown-depth-as-a-result-of-evolutionary-games-decreasing-solar-an/). Search summary 2026-12-14*
+
+**Red pigments as light shields** · review of anthocyanins · `inspiration`
+- Red pigment builds under strong light with cold; its protective role is real but contested.
+- Used loosely (an alien planet): a shielding hue wins in strong light with cold, the other way in shade (`[S104]`).
+- *[Review](https://pmc.ncbi.nlm.nih.gov/articles/PMC9670752). Search summary 2026-12-14*
+
 **Many strategies competing per grid cell** · JeDi-DGVM, Pavlick et al. 2013 · `method used`
 - A vegetation model that samples many growth strategies per cell; trade-offs decide whether a strategy survives the cell's climate and how it performs against the others, so selection emerges from competition. The basis for the biome's variants per cell.
-- Used: 4 variants per life type share each cell's free space; a new strategy enters small, so a mutant starts from nothing (`[S87]`).
+- Used: 4 variants per life type share each cell's free space; a new strategy enters small, so a mutant starts from nothing (`[S87]`). Trees and shrubs too, 4 variants per species on a 32 by 32 grid (`[S104]`).
 - *[Biogeosciences, 2013](https://doaj.org/article/bce8ccecaa6646aaa307f41a2509d691). Search summary 2026-11-10*
 
 **Mutation each reproductive cycle, competition for resources** · arXiv 1905.10272 · `method planned`

@@ -796,16 +796,15 @@ IDs are assigned in date order and never reused, so `ISSUES.md` and `ROADMAP.md`
 
 - Shapes are convex hulls around 20 to 40 random points (three.js ConvexGeometry) in four families, bent by noise, with a flat base sunk 10% into the ground. Colors come from the ground's: a hue range picked on a rock-color bar and a Saturation share. Plain toon facets: grain, mottling and bands were removed (2026-11-14), since on flat faces they read as noise, stains or random patches. Surface texture is to be revisited. Dana.
 
-### [S104] Species evolve era by era · `decided`
-**Decided:** 2026-12-01
+### [S104] Trees and shrubs evolve by adaptation · `decided`
+**Decided:** 2026-12-01, rebuilt 2026-12-14
 
-- A species' genes mutate once per era, an era being one of its lifespans (300 years for trees, 60 for shrubs), so forms change as fast as the forest turns over. Generations born in an era carry its genes; era marks show on the Trees bar.
-- Each era steps from the last by creep mutation (small steps relative to a gene's own value, the genetic algorithms' creep operator), each gene with Sims's chance m (the Mutation rate) to step.
-- Every era is pulled a quarter of the way back toward the species as Dana designed it, as the Ornstein-Uhlenbeck model pulls a trait toward its optimum (Hansen 1997), inside limits per gene: a lineage wanders around its design as a sibling form, never a stretched or broken one. Step sizes and the pull are inferred, tunable.
-- The Evolution switch and the Mutation rate sit in the left Biome section and cover trees and shrubs.
-- Evolved forms are built only at 5 key moments across the Trees bar; a plant takes the form of its own key moment, near and far, each form with its own far pictures. Identical moments share one build; at most 30 are kept, least recently used dropped first.
-- Play waits at a key moment while its forms build, behind a progress bar in the dock ("Evolving trees: key moment 2 of 5, form 18 of 20"), as Houdini's playbar waits for a cook.
-- To be replaced by adaptation: the pull toward the design shows no visible change over time (`BIOME-PLAN.md` stage 6).
+- Each species keeps 4 variants that share every cell of a 32 by 32 grid over the chunk (JeDi-DGVM, as moss does in `[S87]`). Each era, one tree or shrub lifetime, a cell's cover turns over: a variant's seedlings come in proportion to its cover times its viability there (Cordonnier 2017's hats, the worst input wins), so the best adapted take over. Nothing pulls back to the design: it is only the start. Dana: adaptation was the point.
+- Traits, each -1 to 1 around the design: height, crown width, crown base, leaf size, leaf count, hue, number of limbs, bend, gnarliness; trunk thickness and base swell follow height. Height and big, dense leaves need water; big leaves and wide crowns need warmth; dense leaves and more limbs catch light in shade; taller variants shade shorter ones; wide, irregular crowns win in the open and narrow ones with a high base in a crowd; hanging limbs win on cold ground; a shielding hue wins in strong light with cold. Sources in `REFERENCES.md`; the weights are inferred, tunable.
+- Each era the weakest variant becomes a mutant of a parent picked by cover (Sims 1991), entering small where its parent grows; a new variant has 10 eras to grow before it can be replaced (a tree era is one generation, a moss era many steps).
+- The whole history runs in a Web Worker when its inputs change (the terrain's inputs, species, locks, Mutation rate, the bar's length), at most 1,000 eras a run (about 1.25 s for 5 million years), and is stored at 5 key moments across the Trees bar, marked on it. The last run stays drawn until the next is done.
+- A plant takes, at its key moment, one of its cell's variants by its own roll; up to 3 forms per species are built (those with 5% of its cover), near and far, each with its own far pictures. Play waits at a key moment behind the dock's progress bar while its forms build.
+- The Trees bar runs 5 million years by default (saves at the old 1,000 move to it). The Evolution switch and Mutation rate sit in the left Biome section.
 
 ### [S103] Trees and shrubs live in generations on the World Clock · `decided`
 **Decided:** 2026-12-01

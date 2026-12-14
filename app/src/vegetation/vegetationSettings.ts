@@ -40,7 +40,7 @@ export const DEFAULT_VEGETATION_SETTINGS: VegetationSettings = {
   treeLine: 0.85,
   shoreGap: 0.006,
   treesStart: 20, // TUNABLE
-  treesYears: 1000, // TUNABLE
+  treesYears: 5_000_000, // millions of years, so evolution shows (BIOME-PLAN stage 6). TUNABLE
 };
 
 // Where plants thin out, relative to each chunk's own heights (Gaea's Height selector with Falloff; Unreal PCG's height
@@ -65,13 +65,15 @@ export function zoneShare(heightShare: number, aboveWater: number, settings: Veg
 export function woodyVigor(fit: number): number {
   return CLIMATE_FLOOR + (1 - CLIMATE_FLOOR) * Math.max(0, fit);
 }
+// The Trees bar's old default (before evolution ran over millions of years): saves still at it move to the new one.
+const OLD_TREES_YEARS = 1000;
 // Saves from before the shared draw distance kept one per layer: dropped, as rocks, trees and shrubs share one now.
 export function migrateVegetation(saved: Partial<VegetationSettings> | undefined): VegetationSettings {
   const layer = (key: 'trees' | 'shrubs') => {
     const { drawDistance: _dropped, ...rest } = { ...DEFAULT_VEGETATION_SETTINGS[key], ...saved?.[key] } as PlantLayerSettings & { drawDistance?: number };
     return rest;
   };
-  return { trees: layer('trees'), shrubs: layer('shrubs'), grass: { ...DEFAULT_VEGETATION_SETTINGS.grass, ...saved?.grass }, treeLine: saved?.treeLine ?? DEFAULT_VEGETATION_SETTINGS.treeLine, shoreGap: saved?.shoreGap ?? DEFAULT_VEGETATION_SETTINGS.shoreGap, treesStart: saved?.treesStart ?? DEFAULT_VEGETATION_SETTINGS.treesStart, treesYears: saved?.treesYears ?? DEFAULT_VEGETATION_SETTINGS.treesYears };
+  return { trees: layer('trees'), shrubs: layer('shrubs'), grass: { ...DEFAULT_VEGETATION_SETTINGS.grass, ...saved?.grass }, treeLine: saved?.treeLine ?? DEFAULT_VEGETATION_SETTINGS.treeLine, shoreGap: saved?.shoreGap ?? DEFAULT_VEGETATION_SETTINGS.shoreGap, treesStart: saved?.treesStart ?? DEFAULT_VEGETATION_SETTINGS.treesStart, treesYears: saved?.treesYears === undefined || saved.treesYears === OLD_TREES_YEARS ? DEFAULT_VEGETATION_SETTINGS.treesYears : saved.treesYears };
 }
 
 // Where each layer can live (Cordonnier's hat per input, the worst wins): temperature as a share of the chunk's own

@@ -13,6 +13,7 @@ const UNIT_OPTIONS = [
 interface TimelineFooterProps {
   readoutYear: number;
   readoutTotal: string; // e.g. "/ 4,966 years"
+  readoutMax?: number; // the largest year the box can hold: it widens to fit it
   status?: string; // a note when nothing runs, e.g. every track off
   progress?: TrackProgress; // a run in progress: the design system's progress bar, with what is happening
   onReadoutCommit: (year: number) => void;
@@ -76,7 +77,8 @@ export function TimelineFooter(props: TimelineFooterProps) {
         {props.status && <span className="timeline-status" role="status">{props.status}</span>}
         <input
           type="text"
-          className="ui-slider-field"
+          className="ui-slider-field timeline-year-field"
+          style={props.readoutMax !== undefined ? { width: `calc(${Math.round(props.readoutMax).toLocaleString().length}ch + 12px)` } : undefined}
           defaultValue={Math.round(props.readoutYear).toLocaleString()}
           key={props.readoutYear}
           disabled={disabled}

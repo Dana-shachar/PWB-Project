@@ -121,6 +121,7 @@ export function WorldClockDock({ tracks, year, onYearChange, playing, onPlayingC
       trailing={expanded ? undefined : expandBtn}
       readoutYear={shownYear}
       readoutTotal={`/ ${formatCompactYears(lastEnd)} years`}
+      readoutMax={lastEnd}
       status={status}
       progress={allOff ? undefined : running ?? undefined}
       onReadoutCommit={(value) => {

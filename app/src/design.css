@@ -1998,6 +1998,12 @@ body.side-panels-hidden .app-layout > .viewport-divider {
   gap: var(--gap-sm);
 }
 
+/* The World Clock's year box: sized inline to its largest year (TimelineFooter readoutMax), digits at equal width. */
+.timeline-year-field {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
 .erosion-timeline-readout-label {
   font: 300 var(--font-size-sm) var(--font-ui);
   color: var(--color-text);

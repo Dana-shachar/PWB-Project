@@ -9,7 +9,8 @@ import { applyTreeLook, buildLeaves, chunkTreeMaterial, updateTreeLook, updateTr
 import { seededRandom } from '../biome/plantTypes';
 import type { RockGround } from '../props/rockScatter';
 import { NEAR_METERS, plantStats, type Skips } from './plantStats';
-import { DYING_SIZE, LIFESPAN_SPREAD, LIFESPAN_YEARS, OLD_AGE, REGROW_GAP_YEARS, SHRUB_LIFESPAN_YEARS, SPREAD_JITTER_YEARS, SPREAD_YEARS, ageOf, chainKey, dyingOf, evolvedGenes, KEY_MOMENTS, generationAt, keyEra, keyMomentOf } from './plantEvolution';
+import { DYING_SIZE, LIFESPAN_SPREAD, LIFESPAN_YEARS, OLD_AGE, REGROW_GAP_YEARS, SHRUB_LIFESPAN_YEARS, SPREAD_JITTER_YEARS, SPREAD_YEARS, ageOf, dyingOf, KEY_MOMENTS, generationAt, keyMomentOf, type Generation } from './plantEvolution';
+import { TreeEvolutionRunner } from './treeEvolutionRunner';
 import { CELL_PIXELS, EVOLVED_CELL_PIXELS, captureImpostor, impostorColor, impostorMesh, impostorSize, type Impostor } from './impostor';
 import { GRASS_RANGES, SHRUB_RANGES, TREE_RANGES, woodyVigor, zoneShare, type PlantLayerSettings, type VegetationSettings, type WoodyRanges } from './vegetationSettings';
 
@@ -156,6 +157,8 @@ interface Plant {
   index: number; // its copy's slot in that level
   fadeLevel: Level | null; // the coarser level it dissolves into, drawn too while inside the fade band
   fadeIndex: number;
+  u: number; // its chunk uv, for its evolution cell
+  v: number;
   // A plant is a spot its generations take turns at (generationAt).
   seed: number; // the spot's own, so each generation's look is its own
   firstGeneration: number; // years since the Trees track's start when generation 0 sprouts
@@ -298,15 +301,16 @@ export class TreeScatter {
   private drawnCenter = new THREE.Vector3();
   private treeYear = Infinity; // the Trees track's year (World Clock): plants are drawn at their age then
   private treesYears = 1;
-  private eras = new Map<string, SpeciesModels>(); // evolved builds by 'id@era' (eraEntry)
-  private wantedEras = new Set<string>(); // the eras plants asked for in the last year sweep
-  private eraChains = new Map<string, string>(); // each species' era chain key (chainKey) its era builds come from
+  private eras = new Map<string, SpeciesModels>(); // evolved builds by their genes (eraBuildKey), so a rerun keeps unchanged ones
+  private eraGenes = new Map<string, TreeGenes>(); // what each wanted evolved build is built from
+  private wantedEras = new Set<string>(); // the builds plants asked for in the last year sweep
+  private evolution = new TreeEvolutionRunner(); // the adaptation history (treeEvolution.ts), run in a worker
+  private evolutionVersion = 0;
+  private aliasList: TreeSpecies[] | null = null; // the species list the aliases were made with
   private erasChanged = false; // an era build finished or was dropped: plants pick their builds again
   private speciesList: TreeSpecies[] = [];
-  private mutationRate = 0.2;
   private evolving = false; // the Biome's Evolution switch: off, every era draws the species as designed
-  private eraAlias = new Map<string, string>(); // 'id@era' to the build it is drawn from (eraBuildKey)
-  private eraByGenes = new Map<string, string>(); // a species' evolved shape and look to the first era build with them
+  private eraAlias = new Map<string, string>(); // 'id@moment@variant' to the build it is drawn from (eraBuildKey)
   private eraLand = ''; // the land color the era keys were made with
   private sweeps = 0; // year sweeps so far, the era builds' lastUsed clock
   private eraBatch: { total: number; startMs: number; seen: Set<SpeciesModels> } | null = null; // the builds since the bar appeared
@@ -408,7 +412,7 @@ export class TreeScatter {
     fadeWidth: number, // Distance fade (propSettings.ts)
     drawDistance: number, // km, the outer limit shared by every scattered object (propSettings.ts); size on screen decides inside it
     treeYear: number, // years since the Trees track's start on the World Clock
-    mutationRate: number, // the Biome's Mutation rate: how much each era's genes change (plantEvolution.ts)
+    mutationRate: number, // the Biome's Mutation rate: each trait's chance to change in a mutant (treeEvolution.ts)
     evolve: boolean, // the Biome's Evolution switch
   ): void {
     this.reachKm = drawDistance;
@@ -476,7 +480,12 @@ export class TreeScatter {
     const layoutKey = this.layoutVersion;
     // A new year on the World Clock grows every placed plant in place: no placement rerun.
     this.speciesList = speciesList;
-    this.mutationRate = mutationRate;
+    this.evolution.request(evolve, this.inputs, this.inputsSize, this.inputsVersion, this.coldest, this.warmest, speciesList, mutationRate, settings.treesYears);
+    if (this.evolution.version !== this.evolutionVersion) {
+      this.evolutionVersion = this.evolution.version;
+      this.eraAlias.clear();
+      this.erasChanged = true; // a finished run: plants take its forms in place
+    }
     if (evolve !== this.evolving) {
       this.evolving = evolve;
       this.erasChanged = true; // plants swap to their era's build, or back to the design, in place
@@ -1060,7 +1069,7 @@ export class TreeScatter {
     const period = lifespan + spotRandom() * REGROW_GAP_YEARS;
     const plant: Plant = {
       species: id, individual, matrix: new THREE.Matrix4(), center: new THREE.Vector3((u - 0.5) * ground.chunkSize, groundHeight, (v - 0.5) * ground.chunkSize), height: 0, extent: 0, shrub,
-      level: null, index: -1, fadeLevel: null, fadeIndex: -1, seed, firstGeneration, lifespan, period, generation: -2, age: 0, fade: 1, entryKey: id, groundY: groundHeight,
+      level: null, index: -1, fadeLevel: null, fadeIndex: -1, u, v, seed, firstGeneration, lifespan, period, generation: -2, age: 0, fade: 1, entryKey: id, groundY: groundHeight,
     };
     void turn; void ageIndex;
     void entry;
@@ -1077,6 +1086,13 @@ export class TreeScatter {
 
   // The progress of the evolved forms being built: one batch from the first pending build until none are left.
   private reportEraBuild(): void {
+    const running = this.evolving ? this.evolution.progress : null;
+    if (running) {
+      this.eraBatch = null;
+      const label = running.eras > 0 ? `Evolving: simulating era ${running.era.toLocaleString()} of ${running.eras.toLocaleString()}` : 'Evolving: preparing the simulation';
+      this.eraBuild = { share: running.share, secondsLeft: null, label };
+      return;
+    }
     const left = this.evolving ? this.erasPending() : 0;
     if (left === 0) {
       this.eraBatch = null;
@@ -1098,16 +1114,17 @@ export class TreeScatter {
     this.eraBuild = { share, secondsLeft: share > 0.05 ? Math.max(1, Math.round((elapsed / share) * (1 - share))) : null, label };
   }
 
-  // A plant's builds: its species', or with Evolution on its key moment's evolved form, built on demand; until it is,
-  // the nearest earlier key moment built stands in. Near and far alike, so a plant's form never changes with distance.
-  private eraEntry(plant: Plant, born: number): [string, SpeciesModels | undefined] {
+  // A plant's builds: its species', or with Evolution on the form its cell's variants give at its key moment (picked by
+  // its own roll), built on demand; until it is, the nearest earlier key moment built stands in. Near and far alike.
+  private eraEntry(plant: Plant, generation: Generation): [string, SpeciesModels | undefined] {
     const id = plant.species;
     const base = this.species.get(id);
     if (!base || base.models.length < INDIVIDUALS) return [id, undefined];
-    if (!this.evolving) return [id, base];
-    const own = keyMomentOf(born, this.treesYears);
+    if (!this.evolving || !this.evolution.ready) return [id, base];
+    const own = keyMomentOf(generation.born, this.treesYears);
     for (let moment = own; moment >= 1; moment--) {
-      const key = this.eraBuildKey(id, keyEra(moment, base.shrub, this.treesYears), base);
+      const variant = this.evolution.variantAt(id, moment, plant.u, plant.v, generation.formRoll);
+      const key = this.eraBuildKey(id, moment, variant, base);
       if (key === id) return [id, base];
       if (moment === own) this.wantedEras.add(key); // only its own moment is built; earlier ones only stand in if built
       const entry = this.eras.get(key);
@@ -1120,63 +1137,53 @@ export class TreeScatter {
     return [id, base];
   }
 
-  // The build an era is drawn from: the species itself when its genes match the design, else the first era with the same
-  // shape and look, so identical key moments share one build (only what changed is built).
-  private eraBuildKey(id: string, era: number, base: SpeciesModels): string {
-    const eraKey = `${id}@${era}`;
-    const known = this.eraAlias.get(eraKey);
+  // The build a variant is drawn from: the species itself when its genes match the design, else one keyed by its shape and
+  // look, so identical forms share one build and a rerun keeps the builds whose forms didn't change.
+  private eraBuildKey(id: string, moment: number, variant: number, base: SpeciesModels): string {
+    const aliasKey = `${id}@${moment}@${variant}`;
+    const known = this.eraAlias.get(aliasKey);
     if (known) return known;
     const species = this.speciesList.find((each) => each.id === id);
     let key = id;
-    if (species && era > 0) {
-      const { shapeKey, lookKey } = speciesKeys(evolvedGenes(species, era, this.mutationRate), this.eraLand);
+    if (species) {
+      const genes = this.evolution.genesAt(species, moment, variant);
+      const { shapeKey, lookKey } = speciesKeys(genes, this.eraLand);
       if (shapeKey !== base.shapeKey || lookKey !== base.lookKey) {
-        const genesKey = `${id}|${shapeKey}|${lookKey}`;
-        key = this.eraByGenes.get(genesKey) ?? eraKey;
-        this.eraByGenes.set(genesKey, key);
+        key = `${id}|${shapeKey}|${lookKey}`;
+        this.eraGenes.set(key, genes);
       }
     }
-    this.eraAlias.set(eraKey, key);
+    this.eraAlias.set(aliasKey, key);
     return key;
   }
 
-  // Starts builds for the key moments near plants need; a species, lock, Mutation rate or land color change drops that
-  // species' builds. Builds are kept, so scrubbing back never rebuilds; past MAX_ERA_BUILDS the least recently drawn go.
+  // Starts builds for the forms plants need; a land color or species change remakes the aliases. Builds are kept, so
+  // scrubbing back never rebuilds; past MAX_ERA_BUILDS the least recently drawn go.
   private syncEras(landColor: string): void {
-    if (landColor !== this.eraLand) {
+    if (landColor !== this.eraLand || this.speciesList !== this.aliasList) {
       this.eraLand = landColor;
+      this.aliasList = this.speciesList;
       this.eraAlias.clear();
-      this.eraByGenes.clear();
-    }
-    for (const each of this.speciesList) {
-      const key = chainKey(each, this.mutationRate);
-      if (this.eraChains.get(each.id) === key) continue;
-      this.eraChains.set(each.id, key);
-      for (const [eraKey, entry] of this.eras) if (eraKey.startsWith(`${each.id}@`)) { this.disposeSpecies(entry); this.eras.delete(eraKey); }
-      this.eraAlias.clear();
-      this.eraByGenes.clear();
       this.erasChanged = true;
     }
     if (this.eras.size > MAX_ERA_BUILDS) {
-      const idle = [...this.eras].filter(([eraKey]) => !this.wantedEras.has(eraKey)).sort((a, b) => (a[1].lastUsed ?? 0) - (b[1].lastUsed ?? 0));
-      for (const [eraKey, entry] of idle.slice(0, this.eras.size - MAX_ERA_BUILDS)) {
+      const idle = [...this.eras].filter(([key]) => !this.wantedEras.has(key)).sort((a, b) => (a[1].lastUsed ?? 0) - (b[1].lastUsed ?? 0));
+      for (const [key, entry] of idle.slice(0, this.eras.size - MAX_ERA_BUILDS)) {
         this.disposeSpecies(entry);
-        this.eras.delete(eraKey);
+        this.eras.delete(key);
         this.erasChanged = true;
       }
     }
-    for (const eraKey of this.wantedEras) {
-      if (this.eras.has(eraKey)) continue;
-      const [id, era] = [eraKey.slice(0, eraKey.lastIndexOf('@')), Number(eraKey.slice(eraKey.lastIndexOf('@') + 1))];
-      const species = this.speciesList.find((each) => each.id === id);
-      const base = this.species.get(id);
-      if (!species || !base) continue;
-      const genes = evolvedGenes(species, era, this.mutationRate);
+    for (const key of this.wantedEras) {
+      if (this.eras.has(key)) continue;
+      const genes = this.eraGenes.get(key);
+      if (!genes) continue;
       const { shapeKey, lookKey } = speciesKeys(genes, landColor);
       const entry = this.buildSpecies(null, genes, landColor, shapeKey, lookKey);
       entry.pictureCell = EVOLVED_CELL_PIXELS;
-      this.eras.set(eraKey, entry);
+      this.eras.set(key, entry);
     }
+    if (this.eraGenes.size > 4 * MAX_ERA_BUILDS) for (const key of this.eraGenes.keys()) if (!this.eras.has(key) && !this.wantedEras.has(key)) this.eraGenes.delete(key);
   }
 
   // Every built set of plants: the species themselves and their era builds.
@@ -1198,7 +1205,7 @@ export class TreeScatter {
     const dying = generation ? dyingOf(generation, this.treeYear) : 0;
     const index = generation ? generation.index : -1;
     // Its era's builds, or the nearest earlier era built so far (swapped when its own is ready).
-    const [entryKey, entry] = generation ? this.eraEntry(plant, generation.born) : [plant.species, undefined];
+    const [entryKey, entry] = generation ? this.eraEntry(plant, generation) : [plant.species, undefined];
     if (index === plant.generation && age === plant.age && 1 - dying === plant.fade && entryKey === plant.entryKey) return false;
     plant.generation = index;
     plant.age = age;
@@ -1336,5 +1343,6 @@ export class TreeScatter {
     for (const entry of this.allEntries()) this.disposeSpecies(entry);
     this.species.clear();
     this.eras.clear();
+    this.evolution.dispose();
   }
 }
